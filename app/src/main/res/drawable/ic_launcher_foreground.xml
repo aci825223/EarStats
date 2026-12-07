@@ -1,0 +1,55 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle inner headband cushion arc -->
+    <path
+        android:strokeColor="#3E4454"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:pathData="M33.5,55 A20.5,20.5 0 0,1 74.5,55" />
+    <!-- Primary machined satin-titanium headphone arch -->
+    <path
+        android:strokeColor="#F4F5F8"
+        android:strokeWidth="5.2"
+        android:strokeLineCap="round"
+        android:pathData="M30.5,55.5 A23.5,23.5 0 0,1 77.5,55.5" />
+
+    <!-- Left sculpted earcup outer shell -->
+    <path
+        android:fillColor="#F4F5F8"
+        android:pathData="M26.5,54.5 C26.5,51.2 29.2,48.5 32.5,48.5 L35.2,48.5 C37.2,48.5 38.8,50.1 38.8,52.1 L38.8,69.4 C38.8,71.4 37.2,73.0 35.2,73.0 L32.5,73.0 C29.2,73.0 26.5,70.3 26.5,67.0 Z" />
+    <!-- Left inner acoustic cushion pad -->
+    <path
+        android:fillColor="#252936"
+        android:pathData="M35.6,50.8 L37.8,50.8 C38.6,50.8 39.2,51.4 39.2,52.2 L39.2,69.3 C39.2,70.1 38.6,70.7 37.8,70.7 L35.6,70.7 Z" />
+    <!-- Left brushed accent detail -->
+    <path
+        android:strokeColor="#C6CBD6"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M30.8,55.5 L30.8,66.0" />
+
+    <!-- Right sculpted earcup outer shell -->
+    <path
+        android:fillColor="#F4F5F8"
+        android:pathData="M81.5,54.5 C81.5,51.2 78.8,48.5 75.5,48.5 L72.8,48.5 C70.8,48.5 69.2,50.1 69.2,52.1 L69.2,69.4 C69.2,71.4 70.8,73.0 72.8,73.0 L75.5,73.0 C78.8,73.0 81.5,70.3 81.5,67.0 Z" />
+    <!-- Right inner acoustic cushion pad -->
+    <path
+        android:fillColor="#252936"
+        android:pathData="M72.4,50.8 L70.2,50.8 C69.4,50.8 68.8,51.4 68.8,52.2 L68.8,69.3 C68.8,70.1 69.4,70.7 70.2,70.7 L72.4,70.7 Z" />
+    <!-- Right brushed accent detail -->
+    <path
+        android:strokeColor="#C6CBD6"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M77.2,55.5 L77.2,66.0" />
+
+    <!-- Center 5-bar precision acoustic duration waveform (headphone + time stats + music) -->
+    <path android:strokeColor="#677086" android:strokeWidth="2.8" android:strokeLineCap="round" android:pathData="M45.2,68.2 L45.2,61.6" />
+    <path android:strokeColor="#DCE0EA" android:strokeWidth="2.8" android:strokeLineCap="round" android:pathData="M49.6,68.2 L49.6,55.8" />
+    <path android:strokeColor="#4A9EFF" android:strokeWidth="2.8" android:strokeLineCap="round" android:pathData="M54.0,68.2 L54.0,51.2" />
+    <path android:strokeColor="#4A9EFF" android:strokeWidth="2.8" android:strokeLineCap="round" android:pathData="M58.4,68.2 L58.4,57.4" />
+    <path android:strokeColor="#677086" android:strokeWidth="2.8" android:strokeLineCap="round" android:pathData="M62.8,68.2 L62.8,62.4" />
+</vector>

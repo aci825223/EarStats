@@ -1,0 +1,29 @@
+# Android / Gradle
+local.properties
+.gradle/
+build/
+*/build/
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.jks
+*.keystore
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+
+# Remotion promo video build outputs & dependencies
+promo-video/node_modules/
+promo-video/out/
+promo-video/public/bgm.wav
+promo-video/.remotion/

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">EarStats</string>
+    <string name="xposed_description">Show headphone statistics in Settings and collect system audio events.</string>
+</resources>

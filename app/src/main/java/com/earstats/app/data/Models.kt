@@ -1,0 +1,28 @@
+package com.earstats.app.data
+
+enum class DeviceType { TWS, OVER_EAR, WIRED, NECKBAND, UNKNOWN }
+enum class DeviceIconKey { BUDS_CASE, AIRPODS_PRO, OVER_EAR, EARPODS, USB_C }
+enum class MetricMode { WEAR, MUSIC }
+enum class StatsPeriod { WEEK, MONTH, YEAR, ALL }
+enum class SettingsMountTarget { BOTH, BLUETOOTH, SOUND, HOME }
+enum class ThemeMode { DARK, LIGHT, SYSTEM }
+
+data class HeadphoneDevice(val deviceId: String, val originalName: String, val customName: String?, val deviceType: DeviceType, val iconKey: DeviceIconKey, val vendorInfo: String, val firstSeenAt: Long, val lastSeenAt: Long, val isDemo: Boolean = false) {
+    val displayName: String get() = customName?.takeIf { it.isNotBlank() } ?: originalName
+}
+data class WearSession(val id: Long, val deviceId: String, val startTime: Long, val endTime: Long, val durationMs: Long, val avgVolumePercent: Float, val estimatedDb: Float, val source: String, val isDemo: Boolean = false)
+data class MusicSession(val id: Long, val deviceId: String, val wearSessionId: Long?, val packageName: String, val category: String, val startTime: Long, val endTime: Long, val durationMs: Long, val avgVolumePercent: Float, val estimatedDb: Float, val source: String, val isDemo: Boolean = false)
+data class ActiveConnectionState(val isConnected: Boolean, val device: HeadphoneDevice? = null, val wearStartTime: Long = 0L, val isPlayingMusic: Boolean = false, val musicStartTime: Long = 0L, val activeAppName: String? = null, val batteryPercent: Int? = null, val currentVolumePercent: Float = 0f, val currentEstimatedDb: Float = 0f, val routeLabel: String = "")
+data class TodaySummary(val activeState: ActiveConnectionState, val todayWearMs: Long, val todayMusicMs: Long, val avgDailyWearMs: Long, val avgDailyMusicMs: Long, val timelineSegments: List<TimelineSegment>, val todaySessions: List<TodaySessionItem>)
+data class TimelineSegment(val startHourFraction: Float, val endHourFraction: Float, val isMusic: Boolean, val deviceName: String, val durationMs: Long)
+data class TodaySessionItem(val id: Long, val deviceId: String, val deviceName: String, val iconKey: DeviceIconKey, val startTime: Long, val endTime: Long, val wearMs: Long, val musicMs: Long, val avgDb: Float, val appLabel: String?)
+data class PersonalRecords(val longestDayMs: Long, val longestDayLabel: String, val longestSessionMs: Long, val longestSessionRange: String, val longestStreakDays: Int, val longestStreakRange: String, val longestMonthMs: Long, val longestMonthLabel: String, val mostUsedDevice: HeadphoneDevice?, val mostUsedDeviceMs: Long)
+data class BarChartPoint(val label: String, val fullLabel: String, val durationMs: Long, val avgDb: Float, val sessionCount: Int)
+data class DeviceUsageRank(val device: HeadphoneDevice, val durationMs: Long, val sharePercent: Float)
+data class VolumeTrendPoint(val label: String, val avgDb: Float, val durationMs: Long)
+data class HeatmapCell(val year: Int, val month: Int, val durationMs: Long, val intensity: Float)
+data class HourlyBucket(val hour: Int, val durationMs: Long, val fractionOfPeak: Float)
+data class WeekdayBucket(val dayOfWeek: Int, val label: String, val durationMs: Long, val fractionOfPeak: Float)
+data class PeriodStats(val period: StatsPeriod, val periodLabel: String, val metricMode: MetricMode, val totalDurationMs: Long, val deltaVsPreviousMs: Long?, val deltaLabel: String, val barPoints: List<BarChartPoint>, val recordedDayAvgMs: Long, val recordedDaysCount: Int, val totalDaysInPeriod: Int, val miniDailyBars: List<Float>, val deviceRanks: List<DeviceUsageRank>, val avgVolumeDb: Float, val volumeTrend: List<VolumeTrendPoint>, val safeVolumeMs: Long, val validVolumeMs: Long, val safeVolumePercent: Float, val heatmapYears: List<Int>, val heatmapCells: List<HeatmapCell>, val totalRecordedDaysAllTime: Int, val longestStreakAllTime: Int, val hourlyBuckets: List<HourlyBucket>, val peakHour: Int, val peakPeriodLabel: String, val peakPeriodSharePercent: Int, val weekdayBuckets: List<WeekdayBucket>, val peakWeekdayLabel: String)
+data class DeviceDetailStats(val device: HeadphoneDevice, val totalWearMs: Long, val totalMusicMs: Long, val shareOfAllWearPercent: Float, val shareOfAllMusicPercent: Float, val activeDateRangeLabel: String, val recordedDaysCount: Int, val sessionCount: Int, val avgSessionMs: Long, val longestSessionMs: Long, val avgVolumeDb: Float, val firstUsedDate: String, val firstUsedDurationMs: Long, val lastUsedDate: String, val lastUsedDurationMs: Long, val last30DaysTrend: List<BarChartPoint>, val recentSessions: List<TodaySessionItem>)
+data class AppSettingsState(val showInSystemSettings: Boolean, val settingsMountTarget: SettingsMountTarget, val hideLauncherIcon: Boolean, val themeMode: ThemeMode, val useXposedSystemCollector: Boolean, val backgroundServiceEnabled: Boolean, val trackAllMediaAsMusic: Boolean, val demoModeEnabled: Boolean = false, val animationSpeed: Float = 0.75f, val onboardingCompleted: Boolean = false)

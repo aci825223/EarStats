@@ -1,0 +1,14 @@
+import type {ReactNode} from 'react';
+import {AbsoluteFill,Audio,getStaticFiles,Sequence,staticFile,useCurrentFrame} from 'remotion';
+import {DraftingGridBg} from './components/VisualPrimitives';
+import {Scene1Intro} from './scenes/Scene1Intro';
+import {Scene2Today} from './scenes/Scene2Today';
+import {Scene3Stats} from './scenes/Scene3Stats';
+import {Scene4Devices} from './scenes/Scene4Devices';
+import {Scene5HyperOsGlass} from './scenes/Scene5HyperOsGlass';
+import {Scene6Outro} from './scenes/Scene6Outro';
+import {ramp,t} from './theme';
+const shots=[Scene1Intro,Scene2Today,Scene3Stats,Scene4Devices,Scene5HyperOsGlass,Scene6Outro];
+const cuts=[0,180,420,690,900,1140,1320];
+const Handoff=({children,n,first,last}:{children:ReactNode;n:number;first:boolean;last:boolean})=>{const f=useCurrentFrame(),a=first?1:ramp(f,0,18),b=last?0:ramp(f,n,n+18);return <AbsoluteFill style={{opacity:a*(1-b),filter:a<1||b>0?`blur(${(1-a+b)*6}px)`:'none',transform:`scale(${1+(1-a)*.024-b*.018})`}}>{children}</AbsoluteFill>};
+export const EarStatsPromo=()=>{const f=useCurrentFrame();return <AbsoluteFill style={{fontFamily:t.font,color:t.ink,fontVariantNumeric:t.numbers,fontSize:28,overflow:'hidden'}}><DraftingGridBg/>{shots.map((Shot,i)=>{const n=cuts[i+1]-cuts[i];return <Sequence key={cuts[i]} name={['Instrument','Today','Analytics','Devices','HyperOS','Signature'][i]} from={cuts[i]} durationInFrames={n+(i===5?0:18)}><Handoff first={!i} last={i===5} n={n}><Shot/></Handoff></Sequence>})}<div style={{position:'absolute',top:0,left:0,width:`${(f+1)/1320*100}%`,height:3,background:t.blue}}/>{getStaticFiles().some(file=>file.name==='bgm.wav')&&<Audio src={staticFile('bgm.wav')} volume={0.35}/>}</AbsoluteFill>};

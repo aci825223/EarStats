@@ -1,0 +1,70 @@
+package com.earstats.app.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.earstats.app.applyMonitorSetting
+import com.earstats.app.data.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+data class MainUiState(val settings: AppSettingsState, val selectedTab: Int = 0,
+    val metricMode: MetricMode = MetricMode.WEAR, val period: StatsPeriod = StatsPeriod.YEAR,
+    val periodOffset: Int = 0, val selectedDeviceId: String? = null,
+    val activeState: ActiveConnectionState = ActiveConnectionState(false), val todaySummary: TodaySummary? = null,
+    val personalRecords: PersonalRecords? = null, val periodStats: PeriodStats? = null,
+    val allDevices: List<HeadphoneDevice> = emptyList(), val deviceDetailStats: DeviceDetailStats? = null)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val repo = viewModelScope.async(Dispatchers.IO) { EarStatsRepository.getInstance(application) }
+    private val initial = MainUiState(EarStatsPrefs(application).settings())
+    private data class Query(val mode: MetricMode = MetricMode.WEAR, val period: StatsPeriod = StatsPeriod.YEAR,
+        val offset: Int = 0, val id: String? = null)
+    private val query = MutableStateFlow(Query())
+    private val tab = MutableStateFlow(0)
+    private val refresh = MutableStateFlow(0L)
+    private val writeLock = Mutex()
+    private val snapshots = flow {
+        val r = repo.await()
+        emitAll(combine(query, refresh, r.changeTick, r.activeState) { q, _, _, active ->
+            val stats = r.analytics()
+            MainUiState(r.prefs.settings(), metricMode=q.mode, period=q.period, periodOffset=q.offset,
+                selectedDeviceId=q.id, activeState=active, todaySummary=stats.todaySummary(active),
+                personalRecords=stats.personalRecords(q.mode), periodStats=stats.periodStats(q.period,q.mode,q.offset),
+                allDevices=r.devices(), deviceDetailStats=q.id?.let(stats::deviceDetailStats))
+        })
+    }.flowOn(Dispatchers.IO)
+    val uiState: StateFlow<MainUiState> = snapshots.onStart { emit(initial) }.combine(tab) { s,t -> s.copy(selectedTab=t) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
+
+    fun selectTab(index: Int) { tab.value=index.coerceIn(0,2) }
+    fun setMetricMode(mode: MetricMode) { query.update { it.copy(mode=mode) } }
+    fun setPeriod(period: StatsPeriod) { query.update { it.copy(period=period,offset=0) } }
+    fun shiftPeriodOffset(delta: Int) { query.update { if(it.period==StatsPeriod.ALL) it else it.copy(offset=(it.offset.toLong()+delta).coerceIn(-1000,0).toInt()) } }
+    fun openDeviceDetail(deviceId: String) { query.update { it.copy(id=deviceId) } }
+    fun closeDeviceDetail() { query.update { it.copy(id=null) } }
+    private fun mutate(block: (EarStatsRepository)->Unit) { viewModelScope.launch { writeLock.withLock { withContext(Dispatchers.IO) { block(repo.await()) } } } }
+    fun updateDeviceInfo(deviceId: String, customName: String?, iconKey: DeviceIconKey) = mutate { it.updateDevice(deviceId,customName,iconKey) }
+    private fun setting(change: AppSettingsState.()->AppSettingsState) = mutate { it.updateSettings(it.prefs.settings().change()) }
+    fun updateShowInSystemSettings(enabled: Boolean) = setting { copy(showInSystemSettings=enabled) }
+    fun updateSettingsMountTarget(target: SettingsMountTarget) = setting { copy(settingsMountTarget=target) }
+    fun updateHideLauncherIcon(hidden: Boolean) = setting { copy(hideLauncherIcon=hidden) }
+    fun updateThemeMode(mode: ThemeMode) = setting { copy(themeMode=mode) }
+    fun updateUseXposedSystemCollector(enabled: Boolean) = setting { copy(useXposedSystemCollector=enabled) }
+    fun updateBackgroundServiceEnabled(enabled: Boolean) = mutate {
+        it.updateSettings(it.prefs.settings().copy(backgroundServiceEnabled=enabled)); applyMonitorSetting(getApplication(),enabled)
+    }
+    fun updateTrackAllMediaAsMusic(enabled: Boolean) = setting { copy(trackAllMediaAsMusic=enabled) }
+    fun updateDemoModeEnabled(enabled: Boolean) = mutate { it.setDemoModeEnabled(enabled) }
+    fun updateAnimationSpeed(speed: Float) = setting { copy(animationSpeed = speed.coerceIn(0.4f, 1.5f)) }
+    fun completeOnboarding() = setting { copy(onboardingCompleted = true) }
+    fun restartOnboarding() = setting { copy(onboardingCompleted = false) }
+    fun refreshNow() { refresh.update { it+1 } }
+    fun exportSummaryText(): String = uiState.value.run {
+        val s = periodStats ?: return@run "EarStats · 暂无统计"
+        val mode = if(metricMode==MetricMode.WEAR) "佩戴" else "听歌"
+        "EarStats · ${s.periodLabel}\n$mode ${s.totalDurationMs/3600000}h ${s.totalDurationMs/60000%60}min\n有记录 ${s.recordedDaysCount} 天"
+    }
+}

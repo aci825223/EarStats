@@ -1,0 +1,3 @@
+-keep class com.earstats.app.xposed.XposedEntry { *; }
+-keep class com.earstats.app.xposed.XposedStatus { *; }
+-dontwarn de.robv.android.xposed.**
