@@ -28,6 +28,100 @@ private fun duration(ms: Long)="${ms/3600000} h ${ms/60000%60} min"
     val c=LocalEarStatsColors.current
     Text(value,Modifier.padding(top=6.dp).background(c.innerSurface,CircleShape).border(.75.dp,c.borderHairline,CircleShape).padding(horizontal=12.dp,vertical=5.dp),color=c.textPrimary,fontSize=12.sp)
 }
+@Composable
+fun MoodCalendarCurveCard(summary: MoodSummary, modifier: Modifier = Modifier) {
+    val c = LocalEarStatsColors.current
+    var modeIndex by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    val points = if (modeIndex == 0) summary.weekPoints else summary.monthPoints
+    var chosen by androidx.compose.runtime.saveable.rememberSaveable(modeIndex) { mutableStateOf<String?>(null) }
+    val selected = points.find { it.dateKey == chosen } ?: points.lastOrNull { it.mood != null } ?: points.lastOrNull()
+    MatteCard(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("情绪日历曲线", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+            Caption(if (summary.avgScore7d > 0f) String.format(java.util.Locale.ROOT, "7日均分 %.1f / 5", summary.avgScore7d) else "暂无情绪记录")
+        }
+        Spacer(Modifier.height(10.dp))
+        FlatSegmentedControl(listOf("近 7 天", "近 30 天"), modeIndex, { modeIndex = it })
+        Spacer(Modifier.height(10.dp))
+        InnerWellCard(Modifier.fillMaxWidth()) {
+            if (modeIndex == 0) {
+                MoodWeekPlot(points, selected?.dateKey) { chosen = it }
+            } else {
+                val shape = RoundedCornerShape(8.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    points.chunked(6).forEach { week ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            week.forEach { point ->
+                                val fill = point.mood?.let(::moodAccentColor)
+                                Box(Modifier.weight(1f).height(38.dp).clip(shape).background(fill ?: c.barTrack)
+                                    .then(if (point == selected) Modifier.border(2.dp, c.textPrimary, shape) else Modifier)
+                                    .clickable { chosen = point.dateKey }.semantics { contentDescription = "${point.dateKey} · ${point.mood?.label ?: "无记录"}" },
+                                    contentAlignment = Alignment.Center) {
+                                    Text(point.dateKey.substringAfterLast('-').trimStart('0'), color = if (fill != null) Color.Black else c.textSecondary, fontSize = 12.sp)
+                                }
+                            }
+                            repeat(6 - week.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+            selected?.let { day ->
+                Tip(buildString {
+                    append(if (modeIndex == 0) day.shortLabel else day.dateKey)
+                    append(" · ${day.mood?.label ?: "暂无情绪记录"} · 佩戴 ${duration(day.wearMs)}")
+                    if (modeIndex == 1) append(" · 听歌 ${duration(day.musicMs)}")
+                    if (day.trackTitle.isNotBlank()) append(" · 伴随《${day.trackTitle}》")
+                })
+            }
+        }
+        if (modeIndex == 1) {
+            val counts = summary.moodCounts30d.filterValues { it > 0 }
+            if (counts.isNotEmpty()) Text(counts.entries.joinToString("   ") { "${it.key.label} ${it.value}天" },
+                Modifier.padding(top = 8.dp), color = c.textSecondary, fontSize = 11.sp)
+        }
+    }
+}
+
+/** Both views use the same bin centres for marks, labels and touch targets. */
+@Composable
+internal fun MoodWeekPlot(points: List<DailyMoodPoint>, selected: String? = null, onSelect: ((String) -> Unit)? = null) {
+    val c = LocalEarStatsColors.current
+    val compact = onSelect == null
+    val height = if (compact) 28.dp else 100.dp
+    Row {
+        Box(Modifier.weight(1f)) {
+            Canvas(Modifier.fillMaxWidth().height(height)) {
+                val pad = (if (compact) 4.dp else 10.dp).toPx()
+                fun y(score: Int) = pad + (5 - score.coerceIn(1, 5)) * (size.height - 2 * pad) / 4f
+                if (!compact) for (level in listOf(1, 3, 5)) drawLine(c.borderHairline, Offset(0f, y(level)), Offset(size.width, y(level)), .75.dp.toPx())
+                var previous: Offset? = null
+                points.forEachIndexed { i, day ->
+                    val mood = day.mood
+                    if (mood == null || day.score == null) {
+                        if (!compact) previous = null
+                    } else {
+                        val dot = Offset((i + .5f) * size.width / points.size, y(day.score))
+                        previous?.let { drawLine(c.textSecondary.copy(alpha = .45f), it, dot, (if (compact) .75.dp else 1.5.dp).toPx()) }
+                        drawCircle(moodAccentColor(mood), (if (compact) 3.dp else 4.dp).toPx(), dot)
+                        if (day.dateKey == selected) drawCircle(c.textPrimary, 7.dp.toPx(), dot, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                        previous = dot
+                    }
+                }
+            }
+            Row {
+                points.forEach { day ->
+                    Column(Modifier.weight(1f).then(if (onSelect != null) Modifier.clickable { onSelect(day.dateKey) } else Modifier), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Spacer(Modifier.height(height)); Caption(day.shortLabel)
+                    }
+                }
+            }
+        }
+        if (!compact) Column(Modifier.height(height).padding(start = 5.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Caption("雀跃"); Caption("平稳"); Caption("告急")
+        }
+    }
+}
+
 private enum class Plot { Bars, Volume, Area }
 private data class Sample(val label: String,val value: Double,val tip: String)
 

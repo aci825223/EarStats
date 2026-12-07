@@ -276,7 +276,7 @@ class MainActivity : ComponentActivity() {
                                         label = "earstats_tab_transition"
                                     ) { tab ->
                                         when (tab) {
-                                            0 -> TodayScreen(uiState, openSettings, vm::openDeviceDetail, ::shareReport, page)
+                                            0 -> TodayScreen(uiState, openSettings, vm::openDeviceDetail, ::shareReport, page, permissionVersion, onSelectMood = vm::selectMood)
                                             1 -> StatsScreen(uiState, openSettings, vm::setMetricMode, vm::setPeriod, vm::shiftPeriodOffset, vm::openDeviceDetail, page)
                                             else -> DevicesScreen(uiState, openSettings, vm::openDeviceDetail, page)
                                         }
@@ -341,6 +341,8 @@ class MainActivity : ComponentActivity() {
                                             onDismiss = { showSettingsPage = false },
                                             onRequestPermissions = ::requestPermissionsFromSheet,
                                             onBatterySettings = ::openBatterySettings,
+                                            onNotificationListenerSettings = ::openNotificationListenerSettings,
+                                            permissionVersion = permissionVersion,
                                             modifier = Modifier.safeDrawingPadding()
                                         )
                                         SecondaryRoute.NONE -> Unit
@@ -382,6 +384,7 @@ class MainActivity : ComponentActivity() {
                                         vm = vm,
                                         onRequestPermissions = ::requestPermissionsFromSheet,
                                         onBatterySettings = ::openBatterySettings,
+                                        onNotificationListenerSettings = ::openNotificationListenerSettings,
                                         onFinish = { vm.completeOnboarding() },
                                         modifier = Modifier.safeDrawingPadding(),
                                         permissionVersion = permissionVersion
@@ -429,6 +432,11 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (needed.isEmpty()) message("所需权限已授予") else permissions.launch(needed.toTypedArray())
+    }
+
+    private fun openNotificationListenerSettings() {
+        permissionVersion++
+        if (!open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) message("无法打开通知使用权设置")
     }
 
     private fun openBatterySettings() {

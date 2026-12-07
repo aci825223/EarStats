@@ -26,6 +26,8 @@ class EarStatsProvider : ContentProvider() {
                 val clean = Bundle().apply {
                     putString("event_type", requireNotNull(input.getString("event_type")?.takeIf { it.isNotBlank() }).take(100))
                     for (key in listOf("device_id", "device_name", "device_type", "package_name")) input.getString(key)?.let { putString(key, it.take(256)) }
+                    for (key in listOf("track_title", "track_artist", "track_album")) input.getString(key)?.let { putString(key, it.take(1024)) }
+                    if (input.containsKey("is_playing")) putBoolean("is_playing", input.getBoolean("is_playing"))
                     if (input.containsKey("volume_percent")) putInt("volume_percent", input.getInt("volume_percent").coerceIn(-1,100))
                     putLong("timestamp", input.getLong("timestamp", System.currentTimeMillis()))
                 }

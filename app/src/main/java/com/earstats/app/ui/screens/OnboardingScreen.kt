@@ -48,6 +48,7 @@ import com.earstats.app.data.AppSettingsState
 import com.earstats.app.data.DeviceIconKey
 import com.earstats.app.data.SettingsMountTarget
 import com.earstats.app.data.ThemeMode
+import com.earstats.app.tracking.EarStatsMediaListenerService
 import com.earstats.app.ui.MainViewModel
 import com.earstats.app.ui.components.DeviceIcon
 import com.earstats.app.ui.components.FlatSegmentedControl
@@ -67,6 +68,7 @@ fun OnboardingScreen(
     vm: MainViewModel,
     onRequestPermissions: () -> Unit,
     onBatterySettings: () -> Unit,
+    onNotificationListenerSettings: () -> Unit,
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
     permissionVersion: Int = 0
@@ -258,6 +260,7 @@ fun OnboardingScreen(
                                 Build.VERSION.SDK_INT < 33 ||
                                     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
                             }
+                            val accessGranted = remember(context, permTick) { EarStatsMediaListenerService.isAccessGranted(context) }
                             val batteryIgnored = remember(permTick) {
                                 context.getSystemService(PowerManager::class.java)
                                     .isIgnoringBatteryOptimizations(context.packageName)
@@ -293,8 +296,8 @@ fun OnboardingScreen(
                                 Text("系统权限", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    "蓝牙连接：${if (btGranted) "已授予" else "未授予"}  ·  通知：${if (notifGranted) "已授予" else "未授予"}  ·  电池白名单：${if (batteryIgnored) "已忽略" else "未设置"}",
-                                    color = if (btGranted && notifGranted) c.safeGreen else c.textSecondary,
+                                    "蓝牙连接：${if (btGranted) "已授予" else "未授予"}  ·  通知：${if (notifGranted) "已授予" else "未授予"}  ·  识歌权限：${if (accessGranted) "已授予" else "未授予"}  ·  电池白名单：${if (batteryIgnored) "已忽略" else "未设置"}",
+                                    color = if (btGranted && notifGranted && accessGranted) c.safeGreen else c.textSecondary,
                                     fontSize = 12.sp
                                 )
                                 Spacer(Modifier.height(12.dp))
@@ -315,6 +318,13 @@ fun OnboardingScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
+                                Spacer(Modifier.height(10.dp))
+                                LiquidGlassPillButton(
+                                    text = if (accessGranted) "识歌权限：已授予" else "授予识歌权限（记录歌名与歌手）",
+                                    onClick = onNotificationListenerSettings,
+                                    accent = !accessGranted,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
 

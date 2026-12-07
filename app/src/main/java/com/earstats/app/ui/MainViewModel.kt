@@ -15,7 +15,8 @@ data class MainUiState(val settings: AppSettingsState, val selectedTab: Int = 0,
     val periodOffset: Int = 0, val selectedDeviceId: String? = null,
     val activeState: ActiveConnectionState = ActiveConnectionState(false), val todaySummary: TodaySummary? = null,
     val personalRecords: PersonalRecords? = null, val periodStats: PeriodStats? = null,
-    val allDevices: List<HeadphoneDevice> = emptyList(), val deviceDetailStats: DeviceDetailStats? = null)
+    val allDevices: List<HeadphoneDevice> = emptyList(), val deviceDetailStats: DeviceDetailStats? = null,
+    val moodSummary: MoodSummary? = null)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = viewModelScope.async(Dispatchers.IO) { EarStatsRepository.getInstance(application) }
@@ -33,12 +34,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             MainUiState(r.prefs.settings(), metricMode=q.mode, period=q.period, periodOffset=q.offset,
                 selectedDeviceId=q.id, activeState=active, todaySummary=stats.todaySummary(active),
                 personalRecords=stats.personalRecords(q.mode), periodStats=stats.periodStats(q.period,q.mode,q.offset),
-                allDevices=r.devices(), deviceDetailStats=q.id?.let(stats::deviceDetailStats))
+                moodSummary=r.moodSummary(), allDevices=r.devices(), deviceDetailStats=q.id?.let(stats::deviceDetailStats))
         })
     }.flowOn(Dispatchers.IO)
     val uiState: StateFlow<MainUiState> = snapshots.onStart { emit(initial) }.combine(tab) { s,t -> s.copy(selectedTab=t) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
 
+    fun selectMood(mood: MoodType) = mutate { it.setManualMood(mood) }
     fun selectTab(index: Int) { tab.value=index.coerceIn(0,2) }
     fun setMetricMode(mode: MetricMode) { query.update { it.copy(mode=mode) } }
     fun setPeriod(period: StatsPeriod) { query.update { it.copy(period=period,offset=0) } }

@@ -9,7 +9,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import com.earstats.app.tracking.EarStatsMediaListenerService
+import com.earstats.app.tracking.MusicAppClassifier
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,14 +54,19 @@ private val dateFormat = DateTimeFormatter.ofPattern("M 月 d 日 · EEEE", Loca
 private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 private fun clock(ms: Long) = timeFormat.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
-@Composable fun TodayScreen(uiState: MainUiState, onOpenSettings: () -> Unit, onOpenDevice: (String) -> Unit, onShareSummary: () -> Unit, modifier: Modifier = Modifier) {
+@Composable fun TodayScreen(uiState: MainUiState, onOpenSettings: () -> Unit, onOpenDevice: (String) -> Unit, onShareSummary: () -> Unit, modifier: Modifier = Modifier, permissionVersion: Int = 0, onSelectMood: (MoodType) -> Unit = {}) {
     val c = LocalEarStatsColors.current
+    val context = LocalContext.current
+    val accessGranted = remember(context, permissionVersion) { EarStatsMediaListenerService.isAccessGranted(context) }
     val today = uiState.todaySummary
     LazyColumn(modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenHeader("今天", onOpenSettings, LocalDate.now().format(dateFormat), onShareSummary) }
-        item { LiveConnection(uiState.activeState) }
+        item(key = "header") { ScreenHeader("今天", onOpenSettings, LocalDate.now().format(dateFormat), onShareSummary) }
+        item(key = "live_connection") { LiveConnection(uiState.activeState) }
+        uiState.moodSummary?.let { summary ->
+            item(key = "mood_orb") { LiquidMoodOrbCard(summary, today?.todayWearMs ?: 0L, onSelectMood) }
+        }
         if (today != null) {
-            item {
+            item(key = "today_summary_cards") {
                 val share = if (today.todayWearMs > 0) (100.0 * today.todayMusicMs / today.todayWearMs).roundToInt().coerceIn(0, 100) else 0
                 val diff = today.todayMusicMs - today.avgDailyMusicMs
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -77,6 +87,21 @@ private fun clock(ms: Long) = timeFormat.format(Instant.ofEpochMilli(ms).atZone(
                     Gap(); TodayTimelineBar(today.timelineSegments, c.wearAccent, c.musicAccent)
                 }
             }
+            if (today.todayTracks.isNotEmpty()) item {
+                MatteCard(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Heading("今日听过的歌"); Spacer(Modifier.weight(1f)); Badge("${today.todayTracks.size} 首")
+                    }
+                    today.todayTracks.take(8).forEach { track ->
+                        Gap()
+                        RecentTrackRow(track, clock(track.startTime))
+                    }
+                }
+            } else if (!accessGranted) item {
+                MatteCard(Modifier.fillMaxWidth()) {
+                    TrackCaption("开启「识歌权限（通知使用权）」后，戴耳机听歌将自动记录歌名与歌手")
+                }
+            }
             item { Heading("今日记录") }
             if (today.todaySessions.isEmpty()) item { Note("今天还没有已结束的佩戴记录") }
             items(today.todaySessions, key = { it.id }) { session ->
@@ -93,10 +118,38 @@ private fun clock(ms: Long) = timeFormat.format(Instant.ofEpochMilli(ms).atZone(
                     }
                 }
             }
-        } else item { Note("正在读取今日记录…") }
-        item { MatteCard(Modifier.fillMaxWidth(), onClick = onShareSummary) {
+        } else item(key = "today_loading") { Note("正在读取今日记录…") }
+        item(key = "share_footer") { MatteCard(Modifier.fillMaxWidth(), onClick = onShareSummary) {
             Row(verticalAlignment = Alignment.CenterVertically) { Text("生成今日 / 年度聆听摘要", Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Icon(Icons.Outlined.Share, null) }
         } }
+    }
+}
+
+internal fun trackMetadata(vararg fields: String) = fields.filter { it.isNotBlank() }.joinToString(" · ")
+
+@Composable private fun TrackCaption(text: String) {
+    Text(text, color = LocalEarStatsColors.current.textSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable internal fun TrackInfo(title: String, subtitle: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle.isNotBlank()) TrackCaption(subtitle)
+    }
+}
+
+@Composable internal fun RecentTrackRow(track: TrackPlay, time: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        TrackInfo(track.title, trackMetadata(track.artist, MusicAppClassifier.label(track.packageName), time), Modifier.weight(1f))
+        val seconds = track.durationMs / 1000
+        Note("${seconds / 60}m ${seconds % 60}s")
+    }
+}
+
+@Composable internal fun FeaturedTrack(title: String, subtitle: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Icons.Rounded.MusicNote, null, tint = LocalEarStatsColors.current.musicAccent)
+        TrackInfo(title, subtitle)
     }
 }
 
@@ -118,7 +171,13 @@ private fun clock(ms: Long) = timeFormat.format(Instant.ofEpochMilli(ms).atZone(
                 } }
             }
             Gap(); Note("本次佩戴"); WearClock(active.wearStartTime)
-            if (active.isPlayingMusic) Note(listOfNotNull("正在听歌", active.activeAppName?.takeIf { it.isNotBlank() }).joinToString(" · "))
+            val track = active.currentTrack
+            if (track != null && track.isPlaying && track.title.isNotBlank()) {
+                Gap()
+                InnerWellCard(Modifier.fillMaxWidth()) {
+                    FeaturedTrack(track.title, trackMetadata(track.artist, track.appLabel.ifBlank { track.album }))
+                }
+            } else if (active.isPlayingMusic) Note(listOfNotNull("正在听歌", active.activeAppName?.takeIf { it.isNotBlank() }).joinToString(" · "))
         }
     }
 }

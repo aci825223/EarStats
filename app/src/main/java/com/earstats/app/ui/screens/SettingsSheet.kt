@@ -19,6 +19,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import com.earstats.app.tracking.EarStatsMediaListenerService
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +49,12 @@ fun SettingsSheet(
     onDismiss: () -> Unit,
     onRequestPermissions: () -> Unit,
     onBatterySettings: () -> Unit,
+    onNotificationListenerSettings: () -> Unit,
+    permissionVersion: Int,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val accessGranted = remember(context, permissionVersion) { EarStatsMediaListenerService.isAccessGranted(context) }
     val c = LocalEarStatsColors.current
     val glassBackdrop = LocalGlassBackdrop.current
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -154,6 +160,12 @@ fun SettingsSheet(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Spacer(Modifier.height(10.dp))
+                LiquidGlassPillButton(
+                    text = if (accessGranted) "识歌权限：已授予" else "开启识歌权限（记录歌名与歌手）",
+                    onClick = onNotificationListenerSettings,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             MatteCard(Modifier.fillMaxWidth()) {
                 SectionLabel("外观与动效")

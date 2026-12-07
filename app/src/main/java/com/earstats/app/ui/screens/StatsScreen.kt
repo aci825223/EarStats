@@ -1,6 +1,8 @@
 package com.earstats.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -78,6 +80,7 @@ import kotlin.math.roundToInt
                 MatteCard(Modifier.weight(1f)) { Note("有记录天数"); Big("${s.recordedDaysCount} 天"); Note("截至今天 ${elapsedDays(s)} 天"); Gap(); Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) { DotProgressStrip(s.recordedDaysCount, elapsedDays(s), accent) } }
             } }
             item { DeviceRanking(s.deviceRanks, onOpenDevice) }
+            item { TopTracksSection(s.topTracks, s.topArtists, s.totalTrackPlays, accent) }
             item { VolumeSection(s, accent) }
             item { MatteCard(Modifier.fillMaxWidth()) {
                 SectionTitle("聆听日历", "${s.totalRecordedDaysAllTime} 天有记录 · 最长连续 ${s.longestStreakAllTime} 天"); Gap()
@@ -86,6 +89,9 @@ import kotlin.math.roundToInt
                     Note("少"); for (level in 0..4) { val shape = RoundedCornerShape(3.dp); Spacer(Modifier.size(11.dp).background(c.barTrack, shape).background(accent.copy(alpha = level / 4f), shape)) }; Note("多")
                 }
             } }
+        }
+        uiState.moodSummary?.let { summary -> item { MoodCalendarCurveCard(summary) } }
+        if (s != null) {
             item { HoursSection(s, accent) }
         }
     }
@@ -141,6 +147,30 @@ private fun percent(value: Float) = String.format(Locale.ROOT, "%.1f%%", value)
                     Row(verticalAlignment = Alignment.CenterVertically) { DurationText(rank.durationMs, 20.sp, 11.sp); Spacer(Modifier.weight(1f)); Note(percent(rank.sharePercent)) }
                     Track(rank.sharePercent, LocalEarStatsColors.current.wearAccent)
                 }
+            }
+        }
+    }
+}
+
+@Composable private fun TopTracksSection(tracks: List<TopTrackStat>, artists: List<TopArtistStat>, totalPlays: Int, accent: Color) {
+    MatteCard(Modifier.fillMaxWidth()) {
+        SectionTitle("最常听歌曲", "共播放 $totalPlays 次")
+        if (tracks.isEmpty()) { Gap(); Note("本周期暂无识别到的曲目记录") }
+        tracks.take(5).forEachIndexed { index, track ->
+            Gap()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Note("${index + 1}")
+                TrackInfo(track.title, trackMetadata(track.artist, track.appLabel), Modifier.weight(1f))
+                Note("${track.playCount} 次 · ${shortDuration(track.totalDurationMs)}")
+            }
+            Spacer(Modifier.height(5.dp))
+            Track(100f * track.playCount / totalPlays.coerceAtLeast(1), accent)
+        }
+        if (artists.isNotEmpty()) {
+            Gap(); HorizontalDivider(color = LocalEarStatsColors.current.borderHairline); Gap()
+            Heading("最常听歌手"); Gap()
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                artists.forEach { artist -> Badge("${artist.artist} · ${artist.playCount}次") }
             }
         }
     }

@@ -15,6 +15,12 @@
 - **佩戴时长 × 听歌时长双维度分离统计**
   - 自动识别蓝牙（TWS / 头戴 / 颈挂）与有线 / USB-C 耳机连接，独立记录 **佩戴/连接时长** 与 **实际听歌时长**（内置主流音乐 App 识别，并支持切换是否将所有媒体播放计入听歌）。
   - 根据媒体音量估算等效声压级 `dB(A)` 与 `<85 dB(A)` 听力安全占比。
+- **歌名与歌手双通道识别 & 曲目排行**
+  - 支持免 Root（`NotificationListenerService` + `MediaSessionManager`）与 LSPosed（系统层 `MediaSessionRecord` Hook）双通道捕获网易云音乐、QQ音乐、Apple Music、Spotify、汽水音乐、小米音乐、B站等正在播放的 **歌名、歌手与专辑**，自动过滤 5 秒以内切歌误触。
+  - 今天页实时展示「正在聆听」与今日听歌记录；统计页展示「最常听歌曲 Top 5」与「最常听歌手」；设备详情页展示每副耳机最常听的曲目。
+- **全自动听歌情绪小球 & 每日/每周情绪日历曲线**
+  - 结合当日已听曲目、当前播放歌曲、音量与时段自动识别今日听歌情绪（雀跃 / 松弛 / 专注 / 深夜 / 护耳告急 / 待机放空），并自动绘制近 7 天折线与近 30 天情绪日历。
+  - 完整移植开源 **Kianaria Emotion Ball** 的 96 点有机圆胖轮廓、48 点逐点形变 3D 球面大眼、3D 双层轨道彩带与撒花特效，并融入 **AndroidLiquidGlass** 材质与 2D 物理拖拽阻尼回弹、点击 360° 自旋及真机加速度计摇一摇互动。
 - **今天 / 统计 / 设备 全景数据视图**
   - **今天**：实时连接状态与蓝牙电量、双维度对比、24 小时交互式叠加竖柱时间线（点按任意小时柱查看时段明细）、当日记录列表与文本报告分享。
   - **统计**：个人纪录（单日最长 / 单次最长 / 连续记录最长 / 单月最长 + 最常戴耳机）、`周 / 月 / 年 / 总共` 周期切换、可点按明细柱状图、耳机时长排行、音量趋势折线、年×月聆听日历热力图、24 小时极坐标时段分布与星期分布。
@@ -71,6 +77,7 @@ npm run build
 
 - 液态玻璃渲染库与交互设计参考：[Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)
 - HyperOS 系统设置入口原生卡片合并思路参考：[An8andex/LocalAiNotif-For-HyperOS](https://github.com/An8andex/LocalAiNotif-For-HyperOS)
+- 交互式情绪小球几何轮廓与 3D 球面表情引擎移植自：[Kianaria Emotion Ball](https://www.kianaria.cn/emotion-ball/)
 - 统计维度与产品灵感参考：iOS 端 PodsStats / PodHours
 
 ## License

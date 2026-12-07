@@ -184,6 +184,26 @@ fun DeviceDetailScreen(
                         TrendCurveChart(stats.last30DaysTrend, c.wearAccent)
                     }
                 }
+                stats.topTrack?.let { track ->
+                    item {
+                        MatteCard(Modifier.fillMaxWidth()) {
+                            Heading("这副耳机最常听")
+                            Gap()
+                            FeaturedTrack(track.title, track.artist)
+                            Gap()
+                            Note("播放 ${track.playCount} 次 · ${deviceDuration(track.totalDurationMs)}")
+                        }
+                    }
+                }
+                if (stats.recentTracks.isNotEmpty()) item {
+                    MatteCard(Modifier.fillMaxWidth()) {
+                        Heading("近期听过的歌")
+                        stats.recentTracks.take(6).forEach { track ->
+                            Gap()
+                            RecentTrackRow(track, dates.format(Date(track.startTime)))
+                        }
+                    }
+                }
                 item { Text("近期记录", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
                 if (stats.recentSessions.isEmpty()) item { Text("暂无记录", color = c.textSecondary) }
                 items(stats.recentSessions) { s ->

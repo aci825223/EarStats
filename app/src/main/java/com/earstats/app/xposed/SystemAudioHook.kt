@@ -1,6 +1,8 @@
 package com.earstats.app.xposed
 
 import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -62,6 +64,72 @@ internal object SystemAudioHook {
                     } catch (_: Throwable) { /* Never interrupt an audio service call. */ }
                 }
             })
+        }
+        installMediaSessionHook(lp)
+    }
+
+    private fun installMediaSessionHook(lp: LoadPackageParam) {
+        val cls = runCatching {
+            XposedHelpers.findClass("com.android.server.media.MediaSessionRecord", lp.classLoader)
+        }.getOrNull() ?: return
+        for (methodName in listOf("setMetadata", "updateMetadata", "setPlaybackState", "pushMetadataUpdate")) {
+            runCatching {
+                XposedBridge.hookAllMethods(cls, methodName, object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        try {
+                            if (param.hasThrowable()) return
+                            val rec = param.thisObject ?: return
+                            val pkg = (runCatching { XposedHelpers.callMethod(rec, "getPackageName") }.getOrNull()
+                                ?: runCatching { XposedHelpers.getObjectField(rec, "mPackageName") }.getOrNull()) as? String ?: return
+                            val meta = (runCatching { XposedHelpers.getObjectField(rec, "mMetadata") }.getOrNull()
+                                ?: param.args.firstOrNull { it is MediaMetadata }) as? MediaMetadata ?: return
+                            val title = (meta.getString(MediaMetadata.METADATA_KEY_TITLE)
+                                ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE))?.trim().orEmpty()
+                            if (title.isBlank()) return
+                            val artist = (meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                                ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                                ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE))?.trim().orEmpty()
+                            val album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim().orEmpty()
+                            val state = (runCatching { XposedHelpers.getObjectField(rec, "mPlaybackState") }.getOrNull()
+                                ?: param.args.firstOrNull { it is PlaybackState }) as? PlaybackState
+                            val isPlaying = state?.state == PlaybackState.STATE_PLAYING
+                            val timestamp = System.currentTimeMillis()
+                            worker.execute {
+                                runCatching {
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (now >= refreshAt) {
+                                        refreshAt = now + 60_000
+                                        enabled = false
+                                        if (context == null) {
+                                            val at = XposedHelpers.findClass("android.app.ActivityThread", lp.classLoader)
+                                            val thread = XposedHelpers.callStaticMethod(at, "currentActivityThread")
+                                            context = XposedHelpers.callMethod(thread, "getSystemContext") as? Context
+                                        }
+                                        enabled = context?.contentResolver?.call(provider, "get_config", null, null)?.getBoolean("use_xposed_system_collector") == true
+                                    }
+                                    if (!enabled) return@runCatching
+                                    val key = "track:$pkg"
+                                    val sig = "$title|$artist|$isPlaying"
+                                    val last = recent[key]
+                                    if (last?.first == sig && now - last.second < 1500) return@runCatching
+                                    recent.remove(key)
+                                    if (recent.size >= 64) recent.remove(recent.keys.first())
+                                    recent[key] = sig to now
+                                    context?.contentResolver?.call(provider, "record_xposed_event", null, Bundle().apply {
+                                        putString("event_type", "track_metadata")
+                                        putString("package_name", pkg)
+                                        putString("track_title", title)
+                                        putString("track_artist", artist)
+                                        putString("track_album", album)
+                                        putBoolean("is_playing", isPlaying)
+                                        putLong("timestamp", timestamp)
+                                    })
+                                }
+                            }
+                        } catch (_: Throwable) { /* Never interrupt MediaSessionRecord. */ }
+                    }
+                })
+            }
         }
     }
 }
