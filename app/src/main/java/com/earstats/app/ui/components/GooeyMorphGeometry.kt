@@ -51,7 +51,9 @@ internal fun gooPairDepth(a: Rect, radius: Float, b: Rect, blend: Float): Float 
 }
 
 internal fun Rect.roundedPath(radius: Float) = Path().apply {
-    if (!isEmpty) addRoundRect(RoundRect(this@roundedPath, CornerRadius(radius.coerceIn(0f, halfShortSide))))
+    if (!this@roundedPath.isEmpty) {
+        addRoundRect(RoundRect(this@roundedPath, CornerRadius(radius.coerceIn(0f, halfShortSide))))
+    }
 }
 
 internal fun gooPairOutline(
