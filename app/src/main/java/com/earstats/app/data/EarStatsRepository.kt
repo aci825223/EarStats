@@ -78,7 +78,26 @@ class EarStatsRepository private constructor(private val context:Context) {
     fun personalRecords(metricMode:MetricMode=MetricMode.WEAR)=analytics().personalRecords(metricMode)
     fun periodStats(period:StatsPeriod,metricMode:MetricMode,periodOffset:Int=0)=analytics().periodStats(period,metricMode,periodOffset)
     fun deviceDetailStats(deviceId:String)=analytics().deviceDetailStats(deviceId)
-    @Synchronized fun updateDevice(deviceId:String,customName:String?,iconKey:DeviceIconKey){val d=devices().find { it.deviceId==deviceId } ?: return;val edited=d.copy(customName=customName,iconKey=iconKey);db.saveDevice(edited);if(live.value.device?.deviceId==deviceId)live.value=live.value.copy(device=edited);changed()}
+    fun deviceOverviewStats() = analytics().deviceOverviewStats()
+    fun devicePeriodDetailStats(deviceId: String, period: StatsPeriod, metricMode: MetricMode, periodOffset: Int = 0) =
+        analytics().devicePeriodDetailStats(deviceId, period, metricMode, periodOffset)
+
+    @Synchronized fun updateDevice(deviceId: String, customName: String?, iconKey: DeviceIconKey) {
+        val current = devices().find { it.deviceId == deviceId } ?: return
+        updateDeviceProfile(deviceId, customName, iconKey, current.deviceType, current.accentColorHex, current.customPhotoPath)
+    }
+
+    @Synchronized fun updateDeviceProfile(
+        deviceId: String, customName: String?, iconKey: DeviceIconKey, deviceType: DeviceType,
+        accentColorHex: String?, customPhotoPath: String?
+    ) {
+        val current = devices().find { it.deviceId == deviceId } ?: return
+        val edited = current.copy(customName = customName, iconKey = iconKey, deviceType = deviceType,
+            accentColorHex = accentColorHex, customPhotoPath = customPhotoPath)
+        db.saveDevice(edited)
+        if (live.value.device?.deviceId == deviceId) live.value = live.value.copy(device = edited)
+        changed()
+    }
     @Synchronized fun updateSettings(settings:AppSettingsState){if(settings.hideLauncherIcon!=prefs.settings().hideLauncherIcon)setLauncherIconHidden(context,settings.hideLauncherIcon);prefs.save(settings);if(settings.demoModeEnabled)DemoDataSeeder.seedIfNeeded(db);changed()}
     @Synchronized fun setDemoModeEnabled(enabled:Boolean)=updateSettings(prefs.settings().copy(demoModeEnabled=enabled))
     @Synchronized fun recordSession(device:HeadphoneDevice,session:WearSession,tracks:List<MusicSession> = emptyList()):Long { require(device.deviceId==session.deviceId);val id=db.transaction { db.saveDevice(device);db.saveWear(session).also { parent-> tracks.forEach { require(it.deviceId==device.deviceId && it.startTime>=session.startTime && it.endTime<=session.endTime);db.saveMusic(it.copy(wearSessionId=parent)) } } };changed();return id }

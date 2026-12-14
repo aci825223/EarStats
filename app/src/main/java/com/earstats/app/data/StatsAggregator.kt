@@ -2,7 +2,9 @@ package com.earstats.app.data
 
 import com.earstats.app.tracking.MusicAppClassifier
 import java.time.*
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Calendar buckets use local civil time; ranges are half-open. Durations and dB averages are time weighted. */
@@ -48,7 +50,7 @@ class StatsAggregator(devices:List<HeadphoneDevice>, private val wear:List<WearS
     private fun point(label:String,full:String,s:List<Slice>)=BarChartPoint(label,full,s.total(),s.level(),s.distinctBy { it.id }.size)
     fun periodStats(period:StatsPeriod,metricMode:MetricMode,periodOffset:Int=0):PeriodStats {
         val all=split(rows(metricMode).clip(0,now));val allDays=all.days(); val offset=periodOffset.toLong()
-        val start=when(period){StatsPeriod.WEEK->today.minusDays(today.dayOfWeek.value-1L).plusWeeks(offset);StatsPeriod.MONTH->today.withDayOfMonth(1).plusMonths(offset);StatsPeriod.YEAR->today.withDayOfYear(1).plusYears(offset);StatsPeriod.ALL->allDays.keys.minOrNull() ?: today}
+        val start = periodStart(period, offset, allDays.keys.minOrNull())
         fun shift(n:Long)=when(period){StatsPeriod.WEEK->start.plusWeeks(n);StatsPeriod.MONTH->start.plusMonths(n);StatsPeriod.YEAR->start.plusYears(n);StatsPeriod.ALL->today.plusDays(1)}
         val end=shift(1);val r=all.clip(ms(start),ms(end));val n=r.total();val diff=if(period==StatsPeriod.ALL) null else n-all.clip(ms(shift(-1)),ms(start)).total();val days=r.days();val dates=generateSequence(start){it.plusDays(1)}.takeWhile { it<end }.toList();val daily=dates.map { days[it] ?: 0L };val peak=daily.maxOrNull() ?: 0
         fun key(d:LocalDate)=when(period){StatsPeriod.YEAR->YearMonth.from(d).toString();StatsPeriod.ALL->d.year.toString();else->d.toString()}
@@ -59,6 +61,181 @@ class StatsAggregator(devices:List<HeadphoneDevice>, private val wear:List<WearS
         val periodTracks=qualifying(ms(start),ms(end))
          return PeriodStats(period,"$start – ${end.minusDays(1)}",metricMode,n,diff,diff?.let { "较上期 ${if(it>=0) "+" else "−"}${kotlin.math.abs(it)/60000}min" }.orEmpty(),bars,n/days.size.coerceAtLeast(1),days.size,dates.size,daily.map { ratio(it,peak) },ranks,r.level(),bars.map { VolumeTrendPoint(it.label,it.avgDb,it.durationMs) },safe,valid,100*ratio(safe,valid),years,cells,allDays.size,streak(allDays.keys).first,hours,hp?.key ?: 0,hp?.let { "${it.key}:00–${it.key+1}:00" }.orEmpty(),(100*ratio(hp?.value ?: 0,n)).roundToInt(),weekdays,weekdays.maxByOrNull { it.durationMs }?.takeIf { it.durationMs>0 }?.label.orEmpty(),trackRanks(periodTracks).take(10),artistRanks(periodTracks).take(8),periodTracks.size)
     }
+    private data class VolumeStats(val average: Float, val maximum: Float, val safe: Long, val valid: Long) {
+        val safePercent get() = if (valid > 0) 100f * safe / valid else 0f
+    }
+
+    private fun volumeStats(rows: List<Slice>): VolumeStats {
+        val valid = rows.filter { it.db > 0 }
+        return VolumeStats(valid.level(), valid.maxOfOrNull { it.db } ?: 0f,
+            valid.filter { it.db < 85 }.total(), valid.total())
+    }
+
+    // Both views come from the same immutable analytics snapshot.
+    private val wearByDevice by lazy { rows(MetricMode.WEAR).clip(0, now).groupBy { it.dev } }
+    private val musicByDevice by lazy { rows(MetricMode.MUSIC).clip(0, now).groupBy { it.dev } }
+    private val totalWear by lazy { wearByDevice.values.sumOf { it.total() } }
+    private val totalMusic by lazy { musicByDevice.values.sumOf { it.total() } }
+
+    private fun lastUsed(device: HeadphoneDevice, w: List<Slice>, m: List<Slice>) =
+        listOfNotNull(w.maxOfOrNull { it.b }, m.maxOfOrNull { it.b }).maxOrNull() ?: device.lastSeenAt
+
+    fun deviceOverviewStats(): List<DeviceOverviewItem> = byId.values.map { device ->
+        val w = wearByDevice[device.deviceId].orEmpty()
+        val m = musicByDevice[device.deviceId].orEmpty()
+        val wearMs = w.total()
+        val musicMs = m.total()
+        val volume = volumeStats(w)
+        DeviceOverviewItem(device, wearMs, musicMs, 100 * ratio(wearMs, totalWear),
+            100 * ratio(musicMs, totalMusic), lastUsed(device, w, m), w.size, volume.average,
+            volume.safePercent, split(w).days().size)
+    }.sortedWith(compareByDescending<DeviceOverviewItem> { it.wearMs }.thenByDescending { it.lastUsedAt })
+
+    private fun periodStart(period: StatsPeriod, offset: Long, first: LocalDate?): LocalDate = when (period) {
+        StatsPeriod.WEEK -> today.minusDays(today.dayOfWeek.value - 1L).plusWeeks(offset)
+        StatsPeriod.MONTH -> today.withDayOfMonth(1).plusMonths(offset)
+        StatsPeriod.YEAR -> today.withDayOfYear(1).plusYears(offset)
+        StatsPeriod.ALL -> first ?: today
+    }
+
+    private fun deviceTrend(period: StatsPeriod, start: LocalDate, end: LocalDate, slices: List<Slice>): List<BarChartPoint> {
+        val unit = when (period) {
+            StatsPeriod.WEEK, StatsPeriod.MONTH -> ChronoUnit.DAYS
+            StatsPeriod.YEAR -> ChronoUnit.MONTHS
+            StatsPeriod.ALL -> if (ChronoUnit.MONTHS.between(YearMonth.from(start), YearMonth.from(today)) >= 24)
+                ChronoUnit.YEARS else ChronoUnit.MONTHS
+        }
+        fun bucket(date: LocalDate) = when (unit) {
+            ChronoUnit.MONTHS -> date.withDayOfMonth(1)
+            ChronoUnit.YEARS -> date.withDayOfYear(1)
+            else -> date
+        }
+        val grouped = slices.groupBy { bucket(time(it.a).toLocalDate()) }
+        return generateSequence(bucket(start)) { it.plus(1, unit) }.takeWhile { it < end }.map { date ->
+            val label = when (period) {
+                StatsPeriod.WEEK -> "${date.monthValue}/${date.dayOfMonth}"
+                StatsPeriod.MONTH -> "${date.dayOfMonth}日"
+                StatsPeriod.YEAR -> "${date.monthValue}月"
+                StatsPeriod.ALL -> if (unit == ChronoUnit.YEARS) "${date.year}年" else "${date.year}/${date.monthValue}"
+            }
+            val fullLabel = when (unit) {
+                ChronoUnit.MONTHS -> YearMonth.from(date).toString()
+                ChronoUnit.YEARS -> date.year.toString()
+                else -> date.toString()
+            }
+            point(label, fullLabel, grouped[date].orEmpty())
+        }.toList()
+    }
+
+    private fun appShares(deviceId: String, start: Long, end: Long, total: Long): List<DeviceAppShare> =
+        music.asSequence().filter { it.deviceId == deviceId && it.startTime < end && it.endTime > start }
+            .groupingBy { it.packageName }.fold(0L) { sum, session ->
+                sum + (minOf(end, session.endTime) - maxOf(start, session.startTime)).coerceAtLeast(0)
+            }.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(5).map { (pkg, duration) ->
+                DeviceAppShare(pkg, MusicAppClassifier.label(pkg), duration, (100 * ratio(duration, total)).roundToInt())
+            }
+
+    fun devicePeriodDetailStats(
+        deviceId: String, period: StatsPeriod, metricMode: MetricMode, periodOffset: Int = 0
+    ): DevicePeriodDetailStats? {
+        val device = byId[deviceId] ?: return null
+        val w = wearByDevice[deviceId].orEmpty()
+        val m = musicByDevice[deviceId].orEmpty()
+        val first = listOfNotNull(w.minOfOrNull { it.a }, m.minOfOrNull { it.a }).minOrNull()
+        val firstUsed = first ?: device.firstSeenAt
+        val lastUsed = lastUsed(device, w, m)
+        val firstDate = time(firstUsed).toLocalDate()
+        val lastDate = time(lastUsed).toLocalDate()
+        val dateFormat = DateTimeFormatter.ofPattern("yyyy年MM月dd日", Locale.ROOT)
+        val firstLabel = firstDate.format(dateFormat)
+        val lastLabel = lastDate.format(dateFormat)
+
+        val offset = periodOffset.toLong()
+        val start = periodStart(period, offset, firstDate.takeIf { first != null })
+        val end = if (period == StatsPeriod.ALL) today.plusDays(1) else periodStart(period, offset + 1, null)
+        val periodLabel = when (period) {
+            StatsPeriod.WEEK -> {
+                val format = DateTimeFormatter.ofPattern("yyyy/M/d", Locale.ROOT)
+                "${start.format(format)} ~ ${end.minusDays(1).format(format)}"
+            }
+            StatsPeriod.MONTH -> "${start.year}年${start.monthValue}月"
+            StatsPeriod.YEAR -> "${start.year}年"
+            StatsPeriod.ALL -> if (first != null) "$firstLabel – $lastLabel" else "全部时间"
+        }
+        val a = ms(start)
+        val b = minOf(ms(end), now)
+        val periodWear = w.clip(a, b)
+        val periodMusic = m.clip(a, b)
+        val selected = if (metricMode == MetricMode.WEAR) periodWear else periodMusic
+        val duration = selected.total()
+        val volume = volumeStats(if (metricMode == MetricMode.MUSIC && selected.none { it.db > 0 }) periodWear else selected)
+        val parts = split(selected)
+        val days = parts.days()
+        val trend = deviceTrend(period, start, end, parts)
+        val previousStart = if (period == StatsPeriod.ALL) null else periodStart(period, offset - 1, null)
+        val previous = previousStart?.let {
+            val source = if (metricMode == MetricMode.WEAR) w else m
+            source.clip(ms(it), a)
+        }
+        val previousMs = previous?.total()
+        val previousTrend = if (previousStart == null || previous == null) emptyList() else {
+            val points = deviceTrend(period, previousStart, start, split(previous))
+            // Compare whole months for deltas, but align day indices for the chart.
+            List(trend.size) { index -> points.getOrNull(index) ?: BarChartPoint(trend[index].label, "", 0, 0f, 0) }
+        }
+
+        fun percent(value: Long) = (100 * ratio(value, duration)).roundToInt()
+        val hourly = LongArray(24)
+        val weekdays = LongArray(7)
+        for (part in parts) {
+            val local = time(part.a)
+            hourly[local.hour] += part.n
+            weekdays[local.dayOfWeek.value - 1] += part.n
+        }
+        val peakHour = hourly.indices.maxBy { hourly[it] }
+        val peakDay = weekdays.indices.maxBy { weekdays[it] }
+        val hourlyBuckets = hourly.mapIndexed { hour, n -> HourlyBucket(hour, n, ratio(n, hourly[peakHour])) }
+        val weekdayBuckets = weekdays.mapIndexed { day, n ->
+            WeekdayBucket(day + 1, "周${"一二三四五六日"[day]}", n, ratio(n, weekdays[peakDay]))
+        }
+        val timeShares = listOf("凌晨", "上午", "下午", "晚上").mapIndexed { index, name ->
+            val n = (0..5).sumOf { hourly[index * 6 + it] }
+            TimeOfDayShare(name, n, percent(n))
+        }.sortedByDescending { it.durationMs }
+
+        val plays = qualifying(a, b).filter { it.deviceId == deviceId }.map { play ->
+            val lo = maxOf(a, play.startTime)
+            val hi = minOf(b, play.endTime)
+            play.copy(startTime = lo, endTime = hi, durationMs = hi - lo)
+        }
+        val wearMs = w.total()
+        val musicMs = m.total()
+        val periodMusicMs = periodMusic.total()
+        return DevicePeriodDetailStats(
+            device = device, period = period, periodLabel = periodLabel, periodOffset = periodOffset, metricMode = metricMode,
+            lifetimeWearMs = wearMs, lifetimeMusicMs = musicMs,
+            shareOfAllWearPercent = 100 * ratio(wearMs, totalWear), shareOfAllMusicPercent = 100 * ratio(musicMs, totalMusic),
+            firstUsedAt = firstUsed, lastUsedAt = lastUsed, firstUsedDateLabel = firstLabel, lastUsedDateLabel = lastLabel,
+            spanDays = if (first == null) 0 else ChronoUnit.DAYS.between(firstDate, lastDate).toInt() + 1,
+            periodDurationMs = duration, periodWearMs = periodWear.total(), periodMusicMs = periodMusicMs,
+            previousPeriodDurationMs = previousMs, deltaVsPreviousMs = previousMs?.let { duration - it },
+            deltaPercent = previousMs?.takeIf { it > 0 }?.let { (100.0 * (duration - it) / it).roundToInt() },
+            trendPoints = trend, previousTrendPoints = previousTrend,
+            sessionCount = selected.size, avgSessionMs = duration / selected.size.coerceAtLeast(1),
+            avgVolumeDb = volume.average, maxVolumeDb = volume.maximum, safeVolumeMs = volume.safe,
+            validVolumeMs = volume.valid, safeVolumePercent = volume.safePercent,
+            hourlyBuckets = hourlyBuckets, peakHour = peakHour,
+            peakHourRangeLabel = if (duration == 0L) "" else "%02d:00-%02d:00".format(Locale.ROOT, peakHour, (peakHour + 1) % 24),
+            timeOfDayShares = timeShares, peakTimeOfDay = timeShares.firstOrNull { it.durationMs > 0 },
+            weekdayBuckets = weekdayBuckets, peakWeekdayLabel = if (duration == 0L) "" else weekdayBuckets[peakDay].label,
+            peakWeekdaySharePercent = percent(weekdays[peakDay]), longestSessionMs = selected.maxOfOrNull { it.n } ?: 0,
+            longestDayMs = days.values.maxOrNull() ?: 0, longestStreakDays = streak(days.keys).first, activeDaysCount = days.size,
+            topTracks = trackRanks(plays).take(5), topApps = appShares(deviceId, a, b, periodMusicMs),
+            recentSessions = items(wear.filter { it.deviceId == deviceId }, a, b).take(20),
+            recentTracks = plays.sortedByDescending { it.startTime }.take(12)
+        )
+    }
+
     fun deviceDetailStats(deviceId:String):DeviceDetailStats? {
         val d=byId[deviceId] ?: return null;val all=rows(MetricMode.WEAR).clip(0,now);val m=rows(MetricMode.MUSIC).clip(0,now);val w=all.filter { it.dev==deviceId };val n=w.total();val mn=m.filter { it.dev==deviceId }.total();val parts=split(w).groupBy { time(it.a).toLocalDate() }; val first=parts.keys.minOrNull();val last=parts.keys.maxOrNull();val trend=(29 downTo 0).map { val date=today.minusDays(it.toLong());point("${date.monthValue}/${date.dayOfMonth}",date.toString(),parts[date].orEmpty()) }
         val deviceTracks=tracks.filter { it.deviceId==deviceId && it.durationMs>=5000 }.sortedByDescending { it.startTime }

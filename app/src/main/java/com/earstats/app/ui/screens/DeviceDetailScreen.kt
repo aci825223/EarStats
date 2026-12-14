@@ -1,9 +1,14 @@
 package com.earstats.app.ui.screens
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,32 +22,60 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AvTimer
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Timelapse
+import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -51,32 +84,67 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import com.earstats.app.data.DeviceDetailStats
 import com.earstats.app.data.DeviceIconKey
+import com.earstats.app.data.DevicePeriodDetailStats
 import com.earstats.app.data.DeviceType
+import com.earstats.app.data.MetricMode
+import com.earstats.app.data.StatsPeriod
+import com.earstats.app.ui.components.AccentProgressBar
 import com.earstats.app.ui.components.CircularIconButton
 import com.earstats.app.ui.components.CircularRevealShape
+import com.earstats.app.ui.components.DeviceAccentPalette
+import com.earstats.app.ui.components.DeviceDualCurveChart
 import com.earstats.app.ui.components.DeviceIcon
+import com.earstats.app.ui.components.DevicePhotoStore
+import com.earstats.app.ui.components.DeviceVisual
 import com.earstats.app.ui.components.DurationText
+import com.earstats.app.ui.components.FlatSegmentedControl
 import com.earstats.app.ui.components.LiquidGlassPillButton
 import com.earstats.app.ui.components.MatteCard
-import com.earstats.app.ui.components.TrendCurveChart
+import com.earstats.app.ui.components.PolarHourClockChart
+import com.earstats.app.ui.components.WeekdayBubbleTrack
+import com.earstats.app.ui.components.displayLabel
+import com.earstats.app.ui.components.formatCompactDuration
+import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 @Composable
 fun DeviceDetailScreen(
-    stats: DeviceDetailStats?,
+    stats: DevicePeriodDetailStats?,
     onBack: () -> Unit,
-    onUpdateDevice: (String, String?, DeviceIconKey, DeviceType) -> Unit,
+    onPeriodChange: (StatsPeriod) -> Unit,
+    onShiftPeriod: (Int) -> Unit,
+    onMetricModeChange: (MetricMode) -> Unit,
+    onShareDevice: (String) -> Unit,
+    onUpdateDeviceProfile: (
+        deviceId: String,
+        customName: String?,
+        iconKey: DeviceIconKey,
+        deviceType: DeviceType,
+        accentColorHex: String?,
+        customPhotoPath: String?,
+        onResult: (Boolean) -> Unit
+    ) -> Unit,
     modifier: Modifier = Modifier,
     animationSpeed: Float = 0.75f
 ) {
     val c = LocalEarStatsColors.current
+    val isLight = c == EarStatsLightColors
     val d = stats?.device
+    val accentColor = remember(d?.deviceId, d?.accentColorHex, isLight) {
+        if (d != null) DeviceAccentPalette.resolve(d.deviceId, d.accentColorHex, isLight)
+        else c.musicAccent
+    }
+
     var editing by rememberSaveable(d?.deviceId) { mutableStateOf(false) }
     var editButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -94,36 +162,50 @@ fun DeviceDetailScreen(
     }
 
     val ep = editProgress.value.coerceIn(0f, 1f)
-    BackHandler(enabled = editing) { editing = false }
-
     val dates = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    val chartResetKey = remember(d?.deviceId, stats?.period, stats?.periodOffset, stats?.metricMode) {
+        listOf(d?.deviceId, stats?.period, stats?.periodOffset, stats?.metricMode)
+    }
+    var selectedClockHour by remember(chartResetKey) { mutableIntStateOf(-1) }
 
     Box(Modifier.fillMaxSize().onSizeChanged { containerSize = it }) {
         Column(
             modifier
                 .fillMaxSize()
                 .then(if (ep > 0.01f) Modifier.blur((ep * 14f).dp) else Modifier)
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = 18.dp)
         ) {
+            // Top Floating Navigation Bar
             Row(
-                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CircularIconButton(
-                    Icons.AutoMirrored.Rounded.ArrowBack,
-                    "返回",
-                    onBack,
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onBack,
                     recordSource = false
                 )
-                Text(
-                    d?.displayName ?: "设备详情",
-                    Modifier.weight(1f),
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Spacer(Modifier.weight(1f))
+                if (stats != null) {
+                    CompactMetricToggle(
+                        mode = stats.metricMode,
+                        accentColor = accentColor,
+                        onSelect = onMetricModeChange
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (d != null) {
+                    CircularIconButton(
+                        icon = Icons.Outlined.Share,
+                        contentDescription = "分享设备报告",
+                        onClick = { onShareDevice(d.deviceId) },
+                        recordSource = false
+                    )
+                }
                 LiquidGlassPillButton(
                     text = "编辑",
                     onClick = { editing = true },
@@ -133,203 +215,1051 @@ fun DeviceDetailScreen(
                     onBoundsMeasured = { editButtonBounds = it }
                 )
             }
+
             if (stats == null) {
-                Text("暂无设备记录")
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("暂无设备记录", color = c.textSecondary)
+                }
                 return@Column
             }
+
+            val isWear = stats.metricMode == MetricMode.WEAR
+            val lifetimePrimary = if (isWear) stats.lifetimeWearMs else stats.lifetimeMusicMs
+            val lifetimeSecondary = if (isWear) stats.lifetimeMusicMs else stats.lifetimeWearMs
+            val lifetimeShare = if (isWear) stats.shareOfAllWearPercent else stats.shareOfAllMusicPercent
+
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item {
-                    MatteCard(Modifier.fillMaxWidth()) {
-                        DeviceIcon(stats.device.iconKey, Modifier.size(78.dp))
-                        Text("累计佩戴", color = c.textSecondary)
-                        DurationText(stats.totalWearMs, 44.sp, 18.sp)
-                        DeviceBadge("听歌 ${deviceDuration(stats.totalMusicMs)}")
-                        Spacer(Modifier.height(12.dp))
-                        Text("${stats.shareOfAllWearPercent.roundToInt()}% 的佩戴时长")
-                        Text(
-                            listOf(stats.device.vendorInfo, stats.device.deviceId)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" · "),
-                            color = c.textSecondary,
-                            fontSize = 12.sp
+                // 1. Glowing Hero Device Summary Card
+                item(key = "hero") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DeviceHeroSummaryCard(
+                            stats = stats,
+                            lifetimePrimaryMs = lifetimePrimary,
+                            lifetimeSecondaryMs = lifetimeSecondary,
+                            lifetimeSharePercent = lifetimeShare,
+                            accentColor = accentColor
                         )
+                        if (stats.spanDays > 0 && stats.firstUsedDateLabel.isNotBlank()) {
+                            Text(
+                                text = "${stats.firstUsedDateLabel} – ${stats.lastUsedDateLabel} · 共 ${stats.spanDays} 天",
+                                color = c.textSecondary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
                     }
                 }
-                val metrics = listOf(
-                    "累计佩戴次数" to "${stats.sessionCount} 次",
-                    "平均每次" to deviceDuration(stats.avgSessionMs),
-                    "最长一次" to deviceDuration(stats.longestSessionMs),
-                    "平均音量" to (if (stats.avgVolumeDb > 0) "${stats.avgVolumeDb.roundToInt()} dB(A)" else "—"),
-                    "第一次佩戴" to dateMetric(stats.firstUsedDate, stats.firstUsedDurationMs),
-                    "最后一次佩戴" to dateMetric(stats.lastUsedDate, stats.lastUsedDurationMs)
-                )
-                items(metrics.chunked(2)) { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { (title, value) ->
-                            MatteCard(Modifier.weight(1f)) {
-                                Text(title, color = c.textSecondary, fontSize = 13.sp)
-                                Spacer(Modifier.height(8.dp))
-                                Text(value, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+
+                // 2. Period Switcher (周 / 月 / 年 / 总计 — 100% Unlocked!) + Date Stepper
+                item(key = "period_controls") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlatSegmentedControl(
+                            options = listOf("周", "月", "年", "总计"),
+                            selectedIndex = stats.period.ordinal,
+                            onSelect = { onPeriodChange(StatsPeriod.entries[it]) }
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { onShiftPeriod(-1) },
+                                enabled = stats.period != StatsPeriod.ALL
+                            ) {
+                                Icon(Icons.Outlined.ChevronLeft, contentDescription = "上一周期")
+                            }
+                            Text(
+                                text = stats.periodLabel,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.textPrimary
+                            )
+                            IconButton(
+                                onClick = { onShiftPeriod(1) },
+                                enabled = stats.period != StatsPeriod.ALL && stats.periodOffset < 0
+                            ) {
+                                Icon(Icons.Outlined.ChevronRight, contentDescription = "下一周期")
                             }
                         }
                     }
                 }
-                item {
-                    MatteCard(Modifier.fillMaxWidth()) {
-                        Text("近 30 天聆听趋势", fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(12.dp))
-                        TrendCurveChart(stats.last30DaysTrend, c.wearAccent)
-                    }
-                }
-                stats.topTrack?.let { track ->
-                    item {
-                        MatteCard(Modifier.fillMaxWidth()) {
-                            Heading("这副耳机最常听")
-                            Gap()
-                            FeaturedTrack(track.title, track.artist)
-                            Gap()
-                            Note("播放 ${track.playCount} 次 · ${deviceDuration(track.totalDurationMs)}")
+
+                // 3. Dual-Curve Usage Duration Trend Chart ("使用时长")
+                item(key = "trend_chart") {
+                    MatteCard(Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isWear) "使用时长" else "听歌时长",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.textSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            stats.deltaVsPreviousMs?.let { delta ->
+                                val positive = delta >= 0L
+                                val badgeColor = if (positive) accentColor else c.textSecondary
+                                val pctPart = stats.deltaPercent?.let {
+                                    " (${if (it >= 0) "+" else ""}$it%)"
+                                }.orEmpty()
+                                Box(
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(badgeColor.copy(alpha = if (isLight) 0.12f else 0.18f))
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "较上期 ${if (positive) "+" else "−"}${formatCompactDuration(abs(delta))}$pctPart",
+                                        color = badgeColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
-                    }
-                }
-                if (stats.recentTracks.isNotEmpty()) item {
-                    MatteCard(Modifier.fillMaxWidth()) {
-                        Heading("近期听过的歌")
-                        stats.recentTracks.take(6).forEach { track ->
-                            Gap()
-                            RecentTrackRow(track, dates.format(Date(track.startTime)))
-                        }
-                    }
-                }
-                item { Text("近期记录", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
-                if (stats.recentSessions.isEmpty()) item { Text("暂无记录", color = c.textSecondary) }
-                items(stats.recentSessions) { s ->
-                    MatteCard(Modifier.fillMaxWidth()) {
-                        Text(dates.format(Date(s.startTime)), fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "佩戴 ${deviceDuration(s.wearMs)}   ·   听歌 ${deviceDuration(s.musicMs)}",
-                            color = c.textSecondary
+                        Spacer(Modifier.height(6.dp))
+                        DurationText(
+                            durationMs = stats.periodDurationMs,
+                            numberSize = 30.sp,
+                            unitSize = 14.sp,
+                            color = c.textPrimary,
+                            mutedUnitColor = c.textSecondary
                         )
+                        Spacer(Modifier.height(14.dp))
+                        DeviceDualCurveChart(
+                            points = stats.trendPoints,
+                            previousPoints = stats.previousTrendPoints,
+                            accentColor = accentColor,
+                            selectionResetKey = chartResetKey
+                        )
+                    }
+                }
+
+                // 4. 2x2 Core Metrics Grid (exact match to video!)
+                item(key = "core_metrics_grid") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PeriodMetricTile(
+                                icon = Icons.Rounded.Schedule,
+                                label = if (isWear) "使用时长" else "听歌时长",
+                                accentColor = accentColor,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                DurationText(stats.periodDurationMs, numberSize = 24.sp, unitSize = 12.sp)
+                            }
+                            PeriodMetricTile(
+                                icon = Icons.Rounded.Headphones,
+                                label = "使用次数",
+                                accentColor = accentColor,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                MetricValueUnit("${stats.sessionCount}", "次")
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PeriodMetricTile(
+                                icon = Icons.Rounded.GraphicEq,
+                                label = "平均音量",
+                                accentColor = accentColor,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (stats.validVolumeMs > 0L && stats.avgVolumeDb > 0f) {
+                                    MetricValueUnit("${stats.avgVolumeDb.roundToInt()}", "dBA")
+                                } else {
+                                    MetricValueUnit("—", "dBA")
+                                }
+                            }
+                            PeriodMetricTile(
+                                icon = Icons.Rounded.AvTimer,
+                                label = "平均时长",
+                                accentColor = accentColor,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                CompactDurationDisplay(stats.avgSessionMs)
+                            }
+                        }
+                    }
+                }
+
+                // 5. Usage Time Distribution Card ("使用时段" — Polar Clock + Bars + Weekday Bubbles!)
+                item(key = "usage_time_dist") {
+                    MatteCard(Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "使用时段",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                if (selectedClockHour >= 0) "点击重置" else "轻点表盘查看",
+                                color = c.textTertiary,
+                                fontSize = 11.sp,
+                                modifier = Modifier.clickable(enabled = selectedClockHour >= 0) {
+                                    selectedClockHour = -1
+                                }
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            PolarHourClockChart(
+                                buckets = stats.hourlyBuckets,
+                                peakHour = stats.peakHour,
+                                accentColor = accentColor,
+                                selectedHour = selectedClockHour,
+                                onSelectHour = { selectedClockHour = it },
+                                size = 148.dp
+                            )
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val focusedHour = selectedClockHour.takeIf { it >= 0 }
+                                val focusedBucket = focusedHour?.let { h -> stats.hourlyBuckets.find { it.hour == h } }
+                                Column {
+                                    Text(
+                                        text = if (focusedHour != null) "已选时段" else "这个时段使用最多",
+                                        color = c.textSecondary,
+                                        fontSize = 11.sp
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = when {
+                                            focusedHour != null -> "%02d:00-%02d:00".format(
+                                                focusedHour,
+                                                (focusedHour + 1) % 24
+                                            )
+                                            stats.peakHourRangeLabel.isNotBlank() -> stats.peakHourRangeLabel
+                                            else -> "—"
+                                        },
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = c.textPrimary
+                                    )
+                                    if (focusedBucket != null) {
+                                        Text(
+                                            text = "累计 ${formatCompactDuration(focusedBucket.durationMs)}",
+                                            color = accentColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+
+                                // Time-of-day peak bar (e.g. 下午 38%)
+                                stats.peakTimeOfDay?.let { tod ->
+                                    ShareProgressRow(
+                                        label = tod.label,
+                                        percent = tod.sharePercent,
+                                        accentColor = accentColor
+                                    )
+                                }
+
+                                // Weekday peak bar (e.g. 周五 25%)
+                                if (stats.peakWeekdayLabel.isNotBlank()) {
+                                    ShareProgressRow(
+                                        label = stats.peakWeekdayLabel,
+                                        percent = stats.peakWeekdaySharePercent,
+                                        accentColor = accentColor
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        HorizontalDivider(color = c.borderHairline.copy(alpha = 0.65f))
+                        Spacer(Modifier.height(10.dp))
+
+                        // Weekday proportional bubble strip (日 一 二 三 四 五 六)
+                        WeekdayBubbleTrack(
+                            buckets = stats.weekdayBuckets,
+                            accentColor = accentColor,
+                            selectionResetKey = chartResetKey
+                        )
+                    }
+                }
+
+                // 6. 2x2 Records & Streaks Grid (exact match to video!)
+                item(key = "records_grid") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PeriodMetricTile(
+                                icon = Icons.Rounded.Timelapse,
+                                label = "最长一次",
+                                accentColor = accentColor,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                CompactDurationDisplay(stats.longestSessionMs)
+                            }
+                            PeriodMetricTile(
+                                icon = Icons.Rounded.Today,
+                                label = "最多一天",
+                                accentColor = accentColor,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                CompactDurationDisplay(stats.longestDayMs)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PeriodMetricTile(
+                                icon = Icons.Rounded.LocalFireDepartment,
+                                label = "连续最长",
+                                accentColor = accentColor,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                MetricValueUnit("${stats.longestStreakDays}", "天")
+                            }
+                            PeriodMetricTile(
+                                icon = Icons.Rounded.CalendarMonth,
+                                label = "使用天数",
+                                accentColor = accentColor,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                MetricValueUnit("${stats.activeDaysCount}", "天")
+                            }
+                        }
+                    }
+                }
+
+                // 7. EarStats Practical Upgrade: Hearing Safety & Acoustic Health Card
+                item(key = "hearing_safety") {
+                    HearingHealthCard(stats = stats)
+                }
+
+                // 8. EarStats Practical Upgrade: Music DNA (Top Tracks + Top Apps)
+                if (stats.topTracks.isNotEmpty() || stats.topApps.isNotEmpty()) {
+                    item(key = "music_dna") {
+                        MatteCard(Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.MusicNote, null, tint = accentColor, modifier = Modifier.size(18.dp))
+                                Text("这副耳机的音乐偏好", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (stats.topTracks.isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                stats.topTracks.take(5).forEachIndexed { idx, track ->
+                                    if (idx > 0) Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (idx == 0) accentColor.copy(alpha = 0.22f)
+                                                    else c.innerSurface
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                "${idx + 1}",
+                                                color = if (idx == 0) accentColor else c.textSecondary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        TrackInfo(
+                                            title = track.title,
+                                            subtitle = trackMetadata(track.artist, track.appLabel),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            "${track.playCount}次 · ${formatCompactDuration(track.totalDurationMs)}",
+                                            color = c.textSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+                            if (stats.topApps.isNotEmpty()) {
+                                Spacer(Modifier.height(12.dp))
+                                HorizontalDivider(color = c.borderHairline.copy(alpha = 0.6f))
+                                Spacer(Modifier.height(10.dp))
+                                Text("常用音源 App", color = c.textSecondary, fontSize = 12.sp)
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    stats.topApps.forEach { app ->
+                                        Box(
+                                            Modifier
+                                                .clip(CircleShape)
+                                                .background(accentColor.copy(alpha = if (isLight) 0.11f else 0.16f))
+                                                .border(0.75.dp, accentColor.copy(alpha = 0.30f), CircleShape)
+                                                .padding(horizontal = 11.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                "${app.appLabel} · ${app.sharePercent}%",
+                                                color = c.textPrimary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 9. Recent Sessions in this period
+                if (stats.recentSessions.isNotEmpty()) {
+                    item(key = "recent_header") {
+                        Text(
+                            "本期使用记录",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                        )
+                    }
+                    items(stats.recentSessions.take(15), key = { it.id }) { s ->
+                        MatteCard(Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(dates.format(Date(s.startTime)), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        buildString {
+                                            append("佩戴 ${formatCompactDuration(s.wearMs)}")
+                                            append(" · 听歌 ${formatCompactDuration(s.musicMs)}")
+                                            if (s.avgDb > 0f) append(" · ${s.avgDb.roundToInt()} dBA")
+                                        },
+                                        color = c.textSecondary,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                s.appLabel?.takeIf { it.isNotBlank() }?.let { app ->
+                                    DeviceBadge(app)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Circular reveal + blur Liquid Glass Edit Modal expanding from the center of the top-right "编辑" pill
+        // Circular-Reveal Liquid Glass Device Profile Editor (Name, Photo, Accent Color, Icon, Type)
         if ((editing || ep > 0.005f) && d != null) {
-            var name by rememberSaveable(d.deviceId, editing) { mutableStateOf(d.customName.orEmpty()) }
-            var icon by rememberSaveable(d.deviceId, editing) { mutableStateOf(d.iconKey) }
-            var type by rememberSaveable(d.deviceId, editing) { mutableStateOf(d.deviceType) }
+            DeviceProfileEditOverlay(
+                device = d,
+                isEditing = editing,
+                progress = ep,
+                editButtonBounds = editButtonBounds,
+                containerSize = containerSize,
+                onDismiss = { editing = false },
+                onSave = { name, icon, type, colorHex, photoPath, onResult ->
+                    onUpdateDeviceProfile(d.deviceId, name, icon, type, colorHex, photoPath, onResult)
+                }
+            )
+        }
+    }
+}
 
-            val rootW = containerSize.width.coerceAtLeast(1).toFloat()
-            val rootH = containerSize.height.coerceAtLeast(1).toFloat()
-            val center = editButtonBounds?.center ?: Offset(rootW * 0.85f, rootH * 0.08f)
-            val maxR = CircularRevealShape.maxRadius(center, rootW, rootH)
-            val revealR = lerp(0f, maxR, ep)
-            val modalBlurDp = ((1f - ep).pow(1.35f) * 20f).dp
-
+@Composable
+private fun CompactMetricToggle(
+    mode: MetricMode,
+    accentColor: Color,
+    onSelect: (MetricMode) -> Unit
+) {
+    val c = LocalEarStatsColors.current
+    val isLight = c == EarStatsLightColors
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(if (isLight) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.075f))
+            .border(0.75.dp, c.borderHairline, CircleShape)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        listOf(MetricMode.WEAR to "佩戴", MetricMode.MUSIC to "听歌").forEach { (m, label) ->
+            val selected = mode == m
             Box(
                 Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        if (ep < 0.996f) {
-                            shape = CircularRevealShape(center, revealR)
-                            clip = true
-                        }
-                        transformOrigin = TransformOrigin(
-                            (center.x / rootW).coerceIn(0.05f, 0.95f),
-                            (center.y / rootH).coerceIn(0.05f, 0.95f)
-                        )
-                        val s = lerp(0.92f, 1f, ep)
-                        scaleX = s
-                        scaleY = s
-                        alpha = (ep * 1.4f).coerceIn(0f, 1f)
-                    }
-                    .then(if (ep < 0.99f) Modifier.blur(modalBlurDp) else Modifier)
-                    .background(Color.Black.copy(alpha = 0.28f * ep))
-                    .clickable(interactionSource = null, indication = null) { editing = false }
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.Center
+                    .clip(CircleShape)
+                    .background(if (selected) accentColor.copy(alpha = if (isLight) 0.18f else 0.28f) else Color.Transparent)
+                    .clickable { onSelect(m) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                MatteCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(interactionSource = null, indication = null) { /* consume */ },
-                    cornerRadius = 24.dp
-                ) {
-                    Column(
-                        Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("编辑设备", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = { name = it },
-                            singleLine = true,
-                            label = { Text("自定义名称") },
-                            placeholder = { Text(d.originalName) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text("图标", color = c.textSecondary, fontSize = 13.sp)
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            DeviceIconKey.entries.forEach { k ->
-                                FilterChip(
-                                    selected = k == icon,
-                                    onClick = { icon = k },
-                                    label = {
-                                        DeviceIcon(
-                                            k,
-                                            Modifier.size(34.dp).semantics { contentDescription = k.name }
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        Text("设备类型", color = c.textSecondary, fontSize = 13.sp)
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            DeviceType.entries.forEach { t ->
-                                FilterChip(
-                                    selected = t == type,
-                                    onClick = { type = t },
-                                    label = { Text(t.caption) }
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            LiquidGlassPillButton(
-                                text = "取消",
-                                onClick = { editing = false },
-                                modifier = Modifier.weight(1f)
-                            )
-                            LiquidGlassPillButton(
-                                text = "保存",
-                                onClick = {
-                                    onUpdateDevice(d.deviceId, name.trim().ifBlank { null }, icon, type)
-                                    editing = false
-                                },
-                                accent = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
+                Text(
+                    label,
+                    color = if (selected) c.textPrimary else c.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                )
             }
         }
     }
 }
 
-private fun dateMetric(date: String, duration: Long) =
-    if (date.isBlank()) "—" else "$date\n${deviceDuration(duration)}"
+@Composable
+private fun DeviceHeroSummaryCard(
+    stats: DevicePeriodDetailStats,
+    lifetimePrimaryMs: Long,
+    lifetimeSecondaryMs: Long,
+    lifetimeSharePercent: Float,
+    accentColor: Color
+) {
+    val c = LocalEarStatsColors.current
+    val isLight = c == EarStatsLightColors
+    val shape = RoundedCornerShape(24.dp)
+    val baseBg = if (isLight) Color.White else Color(0xFF101015)
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(baseBg)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = if (isLight) 0.22f else 0.42f),
+                            accentColor.copy(alpha = if (isLight) 0.06f else 0.12f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.84f, size.height * 0.92f),
+                        radius = size.width * 0.72f
+                    ),
+                    radius = size.width * 0.72f,
+                    center = Offset(size.width * 0.84f, size.height * 0.92f)
+                )
+            }
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    colors = listOf(
+                        if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.13f),
+                        accentColor.copy(alpha = if (isLight) 0.36f else 0.48f)
+                    )
+                ),
+                shape
+            )
+            .padding(18.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        stats.device.displayName,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                DurationText(
+                    durationMs = lifetimePrimaryMs,
+                    numberSize = 34.sp,
+                    unitSize = 14.sp,
+                    color = c.textPrimary,
+                    mutedUnitColor = c.textPrimary.copy(alpha = 0.74f)
+                )
+                Text(
+                    formatRecentTimestamp(stats.lastUsedAt),
+                    color = c.textSecondary,
+                    fontSize = 11.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val secondaryLabel = if (stats.metricMode == MetricMode.WEAR) "听歌" else "佩戴"
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.08f))
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            "$secondaryLabel ${formatCompactDuration(lifetimeSecondaryMs)}",
+                            color = c.textSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = if (isLight) 0.14f else 0.20f))
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            "占 ${String.format(Locale.ROOT, "%.1f%%", lifetimeSharePercent)}",
+                            color = accentColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            DeviceVisual(
+                iconKey = stats.device.iconKey,
+                photoPath = stats.device.customPhotoPath,
+                accentColor = accentColor,
+                size = 86.dp,
+                cornerRadius = 22.dp
+            )
+        }
+    }
+}
+
+@Composable
+private fun PeriodMetricTile(
+    icon: ImageVector,
+    label: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    valueContent: @Composable () -> Unit
+) {
+    val c = LocalEarStatsColors.current
+    MatteCard(modifier = modifier, cornerRadius = 20.dp) {
+        valueContent()
+        Spacer(Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = accentColor.copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
+            Text(label, color = c.textSecondary, fontSize = 12.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun MetricValueUnit(value: String, unit: String) {
+    val c = LocalEarStatsColors.current
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = c.textPrimary, maxLines = 1)
+        Text(
+            unit,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = c.textSecondary,
+            modifier = Modifier.padding(bottom = 3.dp)
+        )
+    }
+}
+
+@Composable
+private fun CompactDurationDisplay(ms: Long) {
+    val totalMin = (ms.coerceAtLeast(0L)) / 60_000L
+    if (totalMin >= 60L) {
+        DurationText(ms, numberSize = 24.sp, unitSize = 12.sp)
+    } else {
+        MetricValueUnit("$totalMin", "min")
+    }
+}
+
+@Composable
+private fun ShareProgressRow(label: String, percent: Int, accentColor: Color) {
+    val c = LocalEarStatsColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = c.textSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("$percent%", color = c.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        AccentProgressBar(fraction = (percent / 100f).coerceIn(0f, 1f), accentColor = accentColor, height = 5.dp)
+    }
+}
+
+@Composable
+private fun HearingHealthCard(stats: DevicePeriodDetailStats) {
+    val c = LocalEarStatsColors.current
+    val isLight = c == EarStatsLightColors
+    val hasVolume = stats.validVolumeMs > 0L
+    val safePct = stats.safeVolumePercent.coerceIn(0f, 100f)
+    val (statusLabel, statusColor) = when {
+        !hasVolume -> "暂无音量数据" to c.textSecondary
+        safePct >= 90f && stats.avgVolumeDb < 78f -> "估算舒适" to c.safeGreen
+        safePct >= 75f -> "建议留意" to c.warnAmber
+        else -> "估算偏高" to Color(0xFFFB7185)
+    }
+
+    MatteCard(Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(Icons.Rounded.HealthAndSafety, null, tint = statusColor, modifier = Modifier.size(18.dp))
+            Text("音量安全参考（估算）", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(statusColor.copy(alpha = if (isLight) 0.14f else 0.20f))
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            ) {
+                Text(statusLabel, color = statusColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (hasVolume) {
+            AccentProgressBar(fraction = safePct / 100f, accentColor = statusColor, height = 6.dp)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    "低于 85 dB(A) 参考值占 ${String.format(Locale.ROOT, "%.1f%%", safePct)}",
+                    color = c.textPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    "最高会话均值 ${stats.maxVolumeDb.roundToInt()} dBA",
+                    color = c.textSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "低于参考线累计 ${formatCompactDuration(stats.safeVolumeMs)} · 基于系统媒体音量线性估算，仅供参考",
+                color = c.textTertiary,
+                fontSize = 11.sp
+            )
+        } else {
+            Text("本周期暂无有效媒体音量记录，正常播放音频时将基于系统音量自动估算参考值。", color = c.textSecondary, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun DeviceProfileEditOverlay(
+    device: com.earstats.app.data.HeadphoneDevice,
+    isEditing: Boolean,
+    progress: Float,
+    editButtonBounds: Rect?,
+    containerSize: IntSize,
+    onDismiss: () -> Unit,
+    onSave: (
+        customName: String?,
+        iconKey: DeviceIconKey,
+        deviceType: DeviceType,
+        accentColorHex: String?,
+        customPhotoPath: String?,
+        onResult: (Boolean) -> Unit
+    ) -> Unit
+) {
+    val c = LocalEarStatsColors.current
+    val isLight = c == EarStatsLightColors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var name by rememberSaveable(device.deviceId) { mutableStateOf(device.customName.orEmpty()) }
+    var icon by rememberSaveable(device.deviceId) { mutableStateOf(device.iconKey) }
+    var type by rememberSaveable(device.deviceId) { mutableStateOf(device.deviceType) }
+    var colorHex by rememberSaveable(device.deviceId) { mutableStateOf(device.accentColorHex) }
+    var photoPath by rememberSaveable(device.deviceId) { mutableStateOf(device.customPhotoPath) }
+    var importedTempPhotos by rememberSaveable(device.deviceId) { mutableStateOf<List<String>>(emptyList()) }
+    var isImportingPhoto by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
+    var importSeq by remember { mutableIntStateOf(0) }
+    var editorOpen by remember { mutableStateOf(true) }
+    editorOpen = isEditing
+
+    fun cleanupUnreferencedTemps(keepPath: String?) {
+        importedTempPhotos
+            .filter { it != keepPath && it != device.customPhotoPath }
+            .forEach { DevicePhotoStore.deletePhotoAsync(it) }
+        importedTempPhotos = keepPath?.takeIf { it != device.customPhotoPath }?.let(::listOf).orEmpty()
+    }
+
+    fun cancelEdit() {
+        importSeq++
+        isImportingPhoto = false
+        cleanupUnreferencedTemps(keepPath = null)
+        onDismiss()
+    }
+
+    BackHandler(enabled = isEditing && !isSaving) { cancelEdit() }
+
+    val previewAccent = DeviceAccentPalette.resolve(device.deviceId, colorHex, isLight)
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val seq = ++importSeq
+            isImportingPhoto = true
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    DevicePhotoStore.importFromUri(context, device.deviceId, uri)
+                }
+                if (seq != importSeq || !editorOpen) {
+                    // Stale import after cancel or newer selection: discard immediately on IO
+                    if (saved != null) DevicePhotoStore.deletePhotoAsync(saved)
+                    return@launch
+                }
+                isImportingPhoto = false
+                if (saved != null) {
+                    importedTempPhotos = (importedTempPhotos + saved).distinct()
+                    photoPath = saved
+                } else {
+                    Toast.makeText(context, "无法读取所选图片", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val rootW = containerSize.width.coerceAtLeast(1).toFloat()
+    val rootH = containerSize.height.coerceAtLeast(1).toFloat()
+    val center = editButtonBounds?.center ?: Offset(rootW * 0.85f, rootH * 0.08f)
+    val maxR = CircularRevealShape.maxRadius(center, rootW, rootH)
+    val revealR = lerp(0f, maxR, progress)
+    val modalBlurDp = ((1f - progress).pow(1.35f) * 20f).dp
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                if (progress < 0.996f) {
+                    shape = CircularRevealShape(center, revealR)
+                    clip = true
+                }
+                transformOrigin = TransformOrigin(
+                    (center.x / rootW).coerceIn(0.05f, 0.95f),
+                    (center.y / rootH).coerceIn(0.05f, 0.95f)
+                )
+                val s = lerp(0.92f, 1f, progress)
+                scaleX = s
+                scaleY = s
+                alpha = (progress * 1.4f).coerceIn(0f, 1f)
+            }
+            .then(if (progress < 0.99f) Modifier.blur(modalBlurDp) else Modifier)
+            .background(Color.Black.copy(alpha = 0.38f * progress))
+            .clickable(interactionSource = null, indication = null) {
+                if (!isSaving) cancelEdit()
+            }
+            .padding(horizontal = 20.dp, vertical = 28.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        MatteCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(interactionSource = null, indication = null) {},
+            cornerRadius = 26.dp
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("自定义设备档案", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+                // Live Preview + Photo Picker Row
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    DeviceVisual(
+                        iconKey = icon,
+                        photoPath = photoPath,
+                        accentColor = previewAccent,
+                        size = 72.dp,
+                        cornerRadius = 20.dp
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(previewAccent.copy(alpha = if (isLight) 0.14f else 0.22f))
+                                    .border(0.8.dp, previewAccent.copy(alpha = 0.45f), CircleShape)
+                                    .clickable {
+                                        photoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PhotoLibrary, null, tint = previewAccent, modifier = Modifier.size(15.dp))
+                                    Text("选择耳机实拍图", color = c.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            if (!photoPath.isNullOrBlank()) {
+                                Box(
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(c.innerSurface)
+                                        .clickable { photoPath = null }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text("清除", color = c.textSecondary, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        Text("支持 PNG 透明底图或相册照片，仅存于本地", color = c.textTertiary, fontSize = 11.sp)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    label = { Text("自定义名称") },
+                    placeholder = { Text(device.originalName) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Signature Accent Color Swatches
+                Text("专属辉光配色", color = c.textSecondary, fontSize = 13.sp)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val autoSelected = colorHex.isNullOrBlank()
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (autoSelected) c.pillSelectedBg else c.innerSurface)
+                            .border(
+                                if (autoSelected) 1.5.dp else 0.8.dp,
+                                if (autoSelected) c.textPrimary else c.borderHairline,
+                                CircleShape
+                            )
+                            .clickable { colorHex = null }
+                            .padding(horizontal = 11.dp, vertical = 7.dp)
+                    ) {
+                        Text("自动", fontSize = 12.sp, fontWeight = if (autoSelected) FontWeight.Bold else FontWeight.Normal)
+                    }
+                    DeviceAccentPalette.presets.forEach { preset ->
+                        val selected = colorHex.equals(preset.hex, ignoreCase = true)
+                        val swatchColor = if (isLight) preset.lightColor else preset.darkColor
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor)
+                                .then(
+                                    if (selected) Modifier.border(2.2.dp, c.textPrimary, CircleShape)
+                                    else Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                )
+                                .clickable { colorHex = preset.hex }
+                                .semantics { contentDescription = preset.name },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                // Icon Picker
+                Text("矢量图标", color = c.textSecondary, fontSize = 13.sp)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DeviceIconKey.entries.forEach { k ->
+                        FilterChip(
+                            selected = k == icon,
+                            onClick = { icon = k },
+                            label = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    DeviceIcon(
+                                        k,
+                                        Modifier
+                                            .size(26.dp)
+                                            .semantics { contentDescription = k.name }
+                                    )
+                                    Text(k.displayLabel, fontSize = 11.sp)
+                                }
+                            }
+                        )
+                    }
+                }
+
+                // Device Type Picker
+                Text("设备类型", color = c.textSecondary, fontSize = 13.sp)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DeviceType.entries.forEach { t ->
+                        FilterChip(
+                            selected = t == type,
+                            onClick = { type = t },
+                            label = { Text(t.caption) }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidGlassPillButton(
+                        text = "取消",
+                        enabled = !isSaving,
+                        onClick = { cancelEdit() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    LiquidGlassPillButton(
+                        text = when {
+                            isImportingPhoto -> "导入中…"
+                            isSaving -> "保存中…"
+                            else -> "保存"
+                        },
+                        enabled = !isImportingPhoto && !isSaving,
+                        onClick = {
+                            isSaving = true
+                            val finalPhoto = photoPath
+                            onSave(name.trim().ifBlank { null }, icon, type, colorHex, finalPhoto) { ok ->
+                                isSaving = false
+                                if (ok) {
+                                    cleanupUnreferencedTemps(keepPath = finalPhoto)
+                                    onDismiss()
+                                } else {
+                                    Toast.makeText(context, "未能保存设备档案，请重试", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        accent = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}

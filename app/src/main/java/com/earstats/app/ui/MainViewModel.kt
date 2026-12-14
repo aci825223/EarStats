@@ -16,13 +16,21 @@ data class MainUiState(val settings: AppSettingsState, val selectedTab: Int = 0,
     val activeState: ActiveConnectionState = ActiveConnectionState(false), val todaySummary: TodaySummary? = null,
     val personalRecords: PersonalRecords? = null, val periodStats: PeriodStats? = null,
     val allDevices: List<HeadphoneDevice> = emptyList(), val deviceDetailStats: DeviceDetailStats? = null,
-    val moodSummary: MoodSummary? = null)
+    val moodSummary: MoodSummary? = null,
+    val devicesMetricMode: MetricMode = MetricMode.WEAR,
+    val devicesOverview: List<DeviceOverviewItem> = emptyList(),
+    val deviceDetailPeriod: StatsPeriod = StatsPeriod.WEEK,
+    val deviceDetailOffset: Int = 0,
+    val deviceDetailMetricMode: MetricMode = MetricMode.WEAR,
+    val devicePeriodDetailStats: DevicePeriodDetailStats? = null)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = viewModelScope.async(Dispatchers.IO) { EarStatsRepository.getInstance(application) }
     private val initial = MainUiState(EarStatsPrefs(application).settings())
     private data class Query(val mode: MetricMode = MetricMode.WEAR, val period: StatsPeriod = StatsPeriod.YEAR,
-        val offset: Int = 0, val id: String? = null)
+        val offset: Int = 0, val id: String? = null,
+        val devicesMode: MetricMode = MetricMode.WEAR, val detailPeriod: StatsPeriod = StatsPeriod.WEEK,
+        val detailOffset: Int = 0, val detailMode: MetricMode = MetricMode.WEAR)
     private val query = MutableStateFlow(Query())
     private val tab = MutableStateFlow(0)
     private val refresh = MutableStateFlow(0L)
@@ -34,7 +42,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             MainUiState(r.prefs.settings(), metricMode=q.mode, period=q.period, periodOffset=q.offset,
                 selectedDeviceId=q.id, activeState=active, todaySummary=stats.todaySummary(active),
                 personalRecords=stats.personalRecords(q.mode), periodStats=stats.periodStats(q.period,q.mode,q.offset),
-                moodSummary=r.moodSummary(), allDevices=r.devices(), deviceDetailStats=q.id?.let(stats::deviceDetailStats))
+                moodSummary=r.moodSummary(), allDevices=r.devices(), deviceDetailStats=q.id?.let(stats::deviceDetailStats),
+                devicesMetricMode=q.devicesMode, devicesOverview=stats.deviceOverviewStats(),
+                deviceDetailPeriod=q.detailPeriod, deviceDetailOffset=q.detailOffset, deviceDetailMetricMode=q.detailMode,
+                devicePeriodDetailStats=q.id?.let { stats.devicePeriodDetailStats(it, q.detailPeriod, q.detailMode, q.detailOffset) })
         })
     }.flowOn(Dispatchers.IO)
     val uiState: StateFlow<MainUiState> = snapshots.onStart { emit(initial) }.combine(tab) { s,t -> s.copy(selectedTab=t) }
@@ -45,10 +56,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setMetricMode(mode: MetricMode) { query.update { it.copy(mode=mode) } }
     fun setPeriod(period: StatsPeriod) { query.update { it.copy(period=period,offset=0) } }
     fun shiftPeriodOffset(delta: Int) { query.update { if(it.period==StatsPeriod.ALL) it else it.copy(offset=(it.offset.toLong()+delta).coerceIn(-1000,0).toInt()) } }
-    fun openDeviceDetail(deviceId: String) { query.update { it.copy(id=deviceId) } }
+    fun setDevicesMetricMode(mode: MetricMode) { query.update { it.copy(devicesMode = mode) } }
+    fun openDeviceDetail(deviceId: String) {
+        query.update { it.copy(id = deviceId, detailOffset = 0, detailMode = it.devicesMode) }
+    }
+    fun setDeviceDetailPeriod(period: StatsPeriod) {
+        query.update { it.copy(detailPeriod = period, detailOffset = 0) }
+    }
+    fun shiftDeviceDetailOffset(delta: Int) {
+        query.update {
+            if (it.detailPeriod == StatsPeriod.ALL) it
+            else it.copy(detailOffset = (it.detailOffset.toLong() + delta).coerceIn(-1000, 0).toInt())
+        }
+    }
+    fun setDeviceDetailMetricMode(mode: MetricMode) { query.update { it.copy(detailMode = mode) } }
     fun closeDeviceDetail() { query.update { it.copy(id=null) } }
     private fun mutate(block: (EarStatsRepository)->Unit) { viewModelScope.launch { writeLock.withLock { withContext(Dispatchers.IO) { block(repo.await()) } } } }
     fun updateDeviceInfo(deviceId: String, customName: String?, iconKey: DeviceIconKey) = mutate { it.updateDevice(deviceId,customName,iconKey) }
+    fun updateDeviceProfile(
+        deviceId: String, customName: String?, iconKey: DeviceIconKey, deviceType: DeviceType,
+        accentColorHex: String?, customPhotoPath: String?,
+        onResult: ((Boolean) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val saved = writeLock.withLock {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val r = repo.await()
+                        val oldPhoto = r.devices().firstOrNull { it.deviceId == deviceId }?.customPhotoPath
+                        r.updateDeviceProfile(deviceId, customName, iconKey, deviceType, accentColorHex, customPhotoPath)
+                        if (!oldPhoto.isNullOrBlank() && oldPhoto != customPhotoPath) {
+                            com.earstats.app.ui.components.DevicePhotoStore.deletePhotoBlocking(oldPhoto)
+                        }
+                        true
+                    }.getOrDefault(false)
+                }
+            }
+            onResult?.invoke(saved)
+        }
+    }
     private fun setting(change: AppSettingsState.()->AppSettingsState) = mutate { it.updateSettings(it.prefs.settings().change()) }
     fun updateShowInSystemSettings(enabled: Boolean) = setting { copy(showInSystemSettings=enabled) }
     fun updateSettingsMountTarget(target: SettingsMountTarget) = setting { copy(settingsMountTarget=target) }
@@ -64,6 +110,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun completeOnboarding() = setting { copy(onboardingCompleted = true) }
     fun restartOnboarding() = setting { copy(onboardingCompleted = false) }
     fun refreshNow() { refresh.update { it+1 } }
+    fun exportDeviceSummaryText(deviceId: String): String {
+        val stats = uiState.value.devicePeriodDetailStats?.takeIf { it.device.deviceId == deviceId }
+            ?: return "EarStats · 暂无设备统计"
+        fun duration(ms: Long) = when {
+            ms >= 3_600_000 -> "${ms / 3_600_000} 小时 ${ms / 60_000 % 60} 分钟"
+            ms >= 60_000 -> "${ms / 60_000} 分钟"
+            else -> "${ms / 1_000} 秒"
+        }
+        val mode = if (stats.metricMode == MetricMode.WEAR) "佩戴" else "听歌"
+        return buildString {
+            appendLine("EarStats · ${stats.device.displayName}")
+            appendLine(stats.periodLabel)
+            appendLine("本期佩戴 ${duration(stats.periodWearMs)} · 听歌 ${duration(stats.periodMusicMs)}")
+            appendLine("累计佩戴 ${duration(stats.lifetimeWearMs)} · 听歌 ${duration(stats.lifetimeMusicMs)}")
+            appendLine("$mode ${stats.sessionCount} 次 · 活跃 ${stats.activeDaysCount} 天")
+            if (stats.validVolumeMs > 0) {
+                appendLine("估算平均音量 %.1f dB · 低于 85 dB 的时长占 %.1f%%".format(stats.avgVolumeDb, stats.safeVolumePercent))
+            } else appendLine("暂无音量记录")
+            if (stats.peakHourRangeLabel.isNotEmpty()) appendLine("${mode}高峰 ${stats.peakHourRangeLabel}")
+            stats.topTracks.firstOrNull()?.let {
+                appendLine("本期最常听《${it.title}》" + if (it.artist.isBlank()) "" else " · ${it.artist}")
+            }
+        }.trimEnd()
+    }
+
     fun exportSummaryText(): String = uiState.value.run {
         val s = periodStats ?: return@run "EarStats · 暂无统计"
         val mode = if(metricMode==MetricMode.WEAR) "佩戴" else "听歌"

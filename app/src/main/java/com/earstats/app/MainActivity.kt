@@ -62,12 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
-import com.earstats.app.data.DeviceDetailStats
-import com.earstats.app.data.DeviceIconKey
-import com.earstats.app.data.DeviceType
-import com.earstats.app.data.EarStatsDatabaseHelper
-import com.earstats.app.data.EarStatsRepository
+import com.earstats.app.data.DevicePeriodDetailStats
 import com.earstats.app.ui.MainViewModel
 import com.earstats.app.ui.components.CircularRevealShape
 import com.earstats.app.ui.components.EarStatsLiquidBottomBar
@@ -85,9 +80,6 @@ import com.earstats.app.ui.theme.EarStatsTheme
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.pow
 
 private enum class SecondaryRoute { NONE, DEVICE_DETAIL, SETTINGS }
@@ -165,9 +157,15 @@ class MainActivity : ComponentActivity() {
                     else -> SecondaryRoute.NONE
                 }
                 var renderedRoute by remember { mutableStateOf(SecondaryRoute.NONE) }
-                var cachedDetail by remember { mutableStateOf<DeviceDetailStats?>(null) }
-                if (uiState.deviceDetailStats != null) {
-                    cachedDetail = uiState.deviceDetailStats
+                var cachedDetail by remember { mutableStateOf<DevicePeriodDetailStats?>(null) }
+                val activeDeviceDetail = uiState.devicePeriodDetailStats?.takeIf {
+                    it.device.deviceId == uiState.selectedDeviceId
+                }
+                if (activeDeviceDetail != null) {
+                    cachedDetail = activeDeviceDetail
+                } else if (uiState.selectedDeviceId != null) {
+                    // Never show a different device's stale snapshot if the requested device is missing
+                    cachedDetail = null
                 }
 
                 val overlayProgress = remember { Animatable(0f) }
@@ -278,7 +276,13 @@ class MainActivity : ComponentActivity() {
                                         when (tab) {
                                             0 -> TodayScreen(uiState, openSettings, vm::openDeviceDetail, ::shareReport, page, permissionVersion, onSelectMood = vm::selectMood)
                                             1 -> StatsScreen(uiState, openSettings, vm::setMetricMode, vm::setPeriod, vm::shiftPeriodOffset, vm::openDeviceDetail, page)
-                                            else -> DevicesScreen(uiState, openSettings, vm::openDeviceDetail, page)
+                                            else -> DevicesScreen(
+                                                uiState = uiState,
+                                                onOpenSettings = openSettings,
+                                                onOpenDevice = vm::openDeviceDetail,
+                                                onMetricModeChange = vm::setDevicesMetricMode,
+                                                modifier = page
+                                            )
                                         }
                                     }
                                 }
@@ -329,9 +333,15 @@ class MainActivity : ComponentActivity() {
                                 CompositionLocalProvider(LocalGlassBackdrop provides secondaryCardBackdrop) {
                                     when (renderedRoute) {
                                         SecondaryRoute.DEVICE_DETAIL -> DeviceDetailScreen(
-                                            stats = uiState.deviceDetailStats ?: cachedDetail,
+                                            stats = if (uiState.selectedDeviceId != null) activeDeviceDetail else cachedDetail,
                                             onBack = { vm.closeDeviceDetail() },
-                                            onUpdateDevice = ::saveDevice,
+                                            onPeriodChange = vm::setDeviceDetailPeriod,
+                                            onShiftPeriod = vm::shiftDeviceDetailOffset,
+                                            onMetricModeChange = vm::setDeviceDetailMetricMode,
+                                            onShareDevice = ::shareDeviceReport,
+                                            onUpdateDeviceProfile = { id, name, icon, type, hex, photo, onResult ->
+                                                vm.updateDeviceProfile(id, name, icon, type, hex, photo, onResult)
+                                            },
                                             modifier = Modifier.safeDrawingPadding(),
                                             animationSpeed = animSpeed
                                         )
@@ -404,27 +414,6 @@ class MainActivity : ComponentActivity() {
         fromSettings = intent.getBooleanExtra("from_system_settings", false)
     }
 
-    private fun saveDevice(id: String, name: String?, icon: DeviceIconKey, type: DeviceType) {
-        lifecycleScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    val repo = EarStatsRepository.getInstance(applicationContext)
-                    synchronized(repo) {
-                        val current = repo.devices().firstOrNull { it.deviceId == id } ?: return@synchronized
-                        if (current.deviceType != type) {
-                            EarStatsDatabaseHelper(applicationContext).use { db ->
-                                db.saveDevice(current.copy(deviceType = type))
-                            }
-                        }
-                        repo.updateDevice(id, name, icon)
-                    }
-                }
-            } catch (_: android.database.SQLException) {
-                message("未能保存设备信息")
-            }
-        }
-    }
-
     private fun requestPermissionsFromSheet() {
         permissionVersion++
         val needed = buildList {
@@ -450,6 +439,13 @@ class MainActivity : ComponentActivity() {
         ) {
             message("无法打开电池优化设置")
         }
+    }
+
+    private fun shareDeviceReport(deviceId: String) {
+        val report = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, vm.exportDeviceSummaryText(deviceId))
+        if (!open(Intent.createChooser(report, "分享设备聆听报告"))) message("没有可用的分享应用")
     }
 
     private fun shareReport() {
