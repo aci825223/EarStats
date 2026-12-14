@@ -119,6 +119,7 @@ class DampedDragAnimation(
     val onDragStarted: DampedDragAnimation.(position: Offset) -> Unit,
     val onDragStopped: DampedDragAnimation.() -> Unit,
     val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit,
+    val onDragCancelled: (DampedDragAnimation.() -> Unit)? = null,
 ) {
     private val valueAnimationSpec =
         spring(1f, 1000f, visibilityThreshold)
@@ -153,7 +154,7 @@ class DampedDragAnimation(
     val scaleY: Float get() = scaleYAnimation.value
     val velocity: Float get() = velocityAnimation.value
 
-    val modifier: Modifier = Modifier.pointerInput(Unit) {
+    val modifier: Modifier = Modifier.pointerInput(this) {
         inspectDragGestures(
             onDragStart = { down ->
                 onDragStarted(down.position)
@@ -164,7 +165,11 @@ class DampedDragAnimation(
                 release()
             },
             onDragCancel = {
-                onDragStopped()
+                if (onDragCancelled != null) {
+                    onDragCancelled.invoke(this@DampedDragAnimation)
+                } else {
+                    onDragStopped()
+                }
                 release()
             }
         ) { _, dragAmount ->

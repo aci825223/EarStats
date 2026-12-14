@@ -65,9 +65,12 @@ import com.earstats.app.ui.components.AmbientObsidianBackdrop
 import com.earstats.app.ui.components.DeviceAccentPalette
 import com.earstats.app.ui.components.CircularRevealShape
 import com.earstats.app.ui.components.EarStatsLiquidBottomBar
+import com.earstats.app.ui.components.GooeyPopupHostOverlay
 import com.earstats.app.ui.components.LocalGlassBackdrop
+import com.earstats.app.ui.components.LocalGooeyPopupHost
 import com.earstats.app.ui.components.LocalRecordTapSource
 import com.earstats.app.ui.components.TapSourceBounds
+import com.earstats.app.ui.components.rememberGooeyPopupHostState
 import com.earstats.app.ui.screens.DeviceDetailScreen
 import com.earstats.app.ui.screens.DevicesScreen
 import com.earstats.app.ui.screens.OnboardingScreen
@@ -193,8 +196,18 @@ class MainActivity : ComponentActivity() {
                 val p = overlayProgress.value.coerceIn(0f, 1f)
                 val mainBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val mainCardBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
+                val secondaryScreenBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val secondaryCardBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val onboardingBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
+                val mainPopupHost = rememberGooeyPopupHostState()
+                val detailPopupHost = rememberGooeyPopupHostState()
+
+                LaunchedEffect(uiState.selectedTab, showDeviceDetail) {
+                    mainPopupHost.dismiss()
+                }
+                LaunchedEffect(showDeviceDetail) {
+                    if (!showDeviceDetail) detailPopupHost.dismiss()
+                }
 
                 BackHandler(enabled = showDeviceDetail) { vm.closeDeviceDetail() }
                 BackHandler(enabled = !needsOnboarding && fromSettings && uiState.selectedDeviceId == null) { finish() }
@@ -229,7 +242,10 @@ class MainActivity : ComponentActivity() {
                                     ambientTint = ambientTint,
                                     modifier = Modifier.fillMaxSize().layerBackdrop(mainCardBackdrop)
                                 )
-                                CompositionLocalProvider(LocalGlassBackdrop provides mainCardBackdrop) {
+                                CompositionLocalProvider(
+                                    LocalGlassBackdrop provides mainCardBackdrop,
+                                    LocalGooeyPopupHost provides mainPopupHost
+                                ) {
                                     val page = Modifier
                                         .fillMaxSize()
                                         .windowInsetsPadding(
@@ -298,6 +314,11 @@ class MainActivity : ComponentActivity() {
                                     .navigationBarsPadding()
                                     .padding(horizontal = 20.dp, vertical = 14.dp)
                             )
+                            GooeyPopupHostOverlay(
+                                hostState = mainPopupHost,
+                                backdrop = mainBackdrop,
+                                animationSpeed = animSpeed
+                            )
                         }
 
                         // Secondary layer: Circular Diameter Reveal from tapped card center + progressive blur!
@@ -327,29 +348,43 @@ class MainActivity : ComponentActivity() {
                                     }
                                     .then(if (p < 0.99f) Modifier.blur(secondaryBlurDp) else Modifier)
                             ) {
-                                AmbientObsidianBackdrop(
-                                    background = colors.background,
-                                    isLight = isLight,
-                                    ambientTint = displayedDetail?.device?.let {
-                                        DeviceAccentPalette.resolve(it.deviceId, it.accentColorHex, isLight)
-                                    } ?: ambientTint,
-                                    modifier = Modifier.fillMaxSize().layerBackdrop(secondaryCardBackdrop)
-                                )
-                                CompositionLocalProvider(LocalGlassBackdrop provides secondaryCardBackdrop) {
-                                    DeviceDetailScreen(
-                                        stats = displayedDetail,
-                                        onBack = { vm.closeDeviceDetail() },
-                                        onPeriodChange = vm::setDeviceDetailPeriod,
-                                        onShiftPeriod = vm::shiftDeviceDetailOffset,
-                                        onMetricModeChange = vm::setDeviceDetailMetricMode,
-                                        onShareDevice = ::shareDeviceReport,
-                                        onUpdateDeviceProfile = { id, name, icon, type, hex, photo, onResult ->
-                                            vm.updateDeviceProfile(id, name, icon, type, hex, photo, onResult)
-                                        },
-                                        modifier = Modifier.safeDrawingPadding(),
-                                        animationSpeed = animSpeed
+                                Box(Modifier.fillMaxSize().layerBackdrop(secondaryScreenBackdrop)) {
+                                    AmbientObsidianBackdrop(
+                                        background = colors.background,
+                                        isLight = isLight,
+                                        ambientTint = displayedDetail?.device?.let {
+                                            DeviceAccentPalette.resolve(it.deviceId, it.accentColorHex, isLight)
+                                        } ?: ambientTint,
+                                        modifier = Modifier.fillMaxSize().layerBackdrop(secondaryCardBackdrop)
                                     )
+                                    CompositionLocalProvider(
+                                        LocalGlassBackdrop provides secondaryCardBackdrop,
+                                        LocalGooeyPopupHost provides detailPopupHost
+                                    ) {
+                                        DeviceDetailScreen(
+                                            stats = displayedDetail,
+                                            onBack = { vm.closeDeviceDetail() },
+                                            onPeriodChange = vm::setDeviceDetailPeriod,
+                                            onShiftPeriod = vm::shiftDeviceDetailOffset,
+                                            onMetricModeChange = vm::setDeviceDetailMetricMode,
+                                            onShareDevice = ::shareDeviceReport,
+                                            onUpdateDeviceProfile = { id, name, icon, type, hex, photo, onResult ->
+                                                vm.updateDeviceProfile(id, name, icon, type, hex, photo, onResult)
+                                            },
+                                            onUpdateDeviceAccentColor = { id, hex, onResult ->
+                                                vm.updateDeviceAccentColor(id, hex, onResult)
+                                            },
+                                            menuTriggerEnabled = p > 0.985f,
+                                            modifier = Modifier.safeDrawingPadding(),
+                                            animationSpeed = animSpeed
+                                        )
+                                    }
                                 }
+                                GooeyPopupHostOverlay(
+                                    hostState = detailPopupHost,
+                                    backdrop = secondaryScreenBackdrop,
+                                    animationSpeed = animSpeed
+                                )
                             }
                         }
 

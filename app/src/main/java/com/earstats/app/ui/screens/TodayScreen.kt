@@ -40,10 +40,15 @@ internal fun shortDuration(ms: Long) = "${ms / 3600000}h ${ms / 60000 % 60}min"
 @Composable internal fun Note(text: String) = Text(text, color = LocalEarStatsColors.current.textSecondary, fontSize = 12.sp, style = TextStyle(fontFeatureSettings = "tnum"))
 @Composable internal fun Heading(text: String) = Text(text, fontWeight = FontWeight.Bold, fontSize = 20.sp)
 @Composable internal fun Gap() = Spacer(Modifier.height(10.dp))
-@Composable internal fun Badge(text: String) = Text(text, Modifier.background(LocalEarStatsColors.current.innerSurface, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp), fontSize = 12.sp)
+@Composable internal fun Badge(text: String) = LiquidGlassBadge(text)
 
 @Composable
-internal fun ScreenHeader(title: String, subtitle: String? = null, share: (() -> Unit)? = null) {
+internal fun ScreenHeader(
+    title: String,
+    subtitle: String? = null,
+    share: (() -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -54,6 +59,7 @@ internal fun ScreenHeader(title: String, subtitle: String? = null, share: (() ->
             subtitle?.let { Note(it) }
         }
         share?.let { CircularIconButton(Icons.Outlined.Share, "分享摘要", it) }
+        trailing?.invoke(this)
     }
 }
 

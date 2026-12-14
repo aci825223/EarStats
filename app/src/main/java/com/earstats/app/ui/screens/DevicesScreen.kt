@@ -7,6 +7,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -18,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +46,10 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -52,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,13 +89,26 @@ import com.earstats.app.ui.components.DeviceAccentPalette
 import com.earstats.app.ui.components.DeviceVisual
 import com.earstats.app.ui.components.DotRingSlice
 import com.earstats.app.ui.components.DurationText
+import com.earstats.app.ui.components.GooeyMenuAlignment
+import com.earstats.app.ui.components.GooeyMenuItem
+import com.earstats.app.ui.components.GooeyPopupTriggerAnchor
+import com.earstats.app.ui.components.LiquidGlassBadge
+import com.earstats.app.ui.components.LiquidGlassChip
 import com.earstats.app.ui.components.LiquidGlassPillButton
+import com.earstats.app.ui.components.LocalGlassBackdrop
 import com.earstats.app.ui.components.LocalRecordTapSource
 import com.earstats.app.ui.components.MatteCard
 import com.earstats.app.ui.components.RadialDotMatrixRing
 import com.earstats.app.ui.components.TapSourceBounds
 import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -119,13 +140,9 @@ internal fun formatRecentTimestamp(epochMs: Long): String {
 @Composable
 internal fun DeviceBadge(label: String, live: Boolean = false) {
     val c = LocalEarStatsColors.current
-    Text(
-        label,
-        Modifier
-            .background(c.innerSurface, CircleShape)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        color = if (live) c.safeGreen else c.textSecondary,
-        fontSize = 12.sp
+    LiquidGlassBadge(
+        text = label,
+        accentColor = if (live) c.safeGreen else null
     )
 }
 
@@ -165,6 +182,7 @@ fun DevicesScreen(
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { items.size.coerceAtLeast(1) })
     val scope = rememberCoroutineScope()
+    val latestItems by rememberUpdatedState(items)
 
     LaunchedEffect(items.size) {
         if (items.size < 2 && showCompareSheet) showCompareSheet = false
@@ -230,7 +248,7 @@ fun DevicesScreen(
                         color = c.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
-                    // Whisper-light dual-dimension toggle chip
+                    // Whisper-light dual-dimension optical glass chip
                     CompactModePill(
                         mode = mode,
                         accentColor = activeAccent,
@@ -238,21 +256,140 @@ fun DevicesScreen(
                             onMetricModeChange(if (isWear) MetricMode.MUSIC else MetricMode.WEAR)
                         }
                     )
-                    if (items.size >= 2) {
-                        CircularIconButton(
-                            icon = Icons.AutoMirrored.Rounded.CompareArrows,
-                            contentDescription = "对比两副耳机",
-                            onClick = { showCompareSheet = true },
-                            recordSource = false
-                        )
+                    // FlClash-style gooey droplet quick device picker (`v` button)
+                    if (items.size >= 2 && !listMode) {
+                        GooeyPopupTriggerAnchor(triggerId = "devices_quick_picker") { openMenu, _ ->
+                            CircularIconButton(
+                                icon = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "快速选择耳机",
+                                onClick = {
+                                    val pickerItems = items.mapIndexed { idx, item ->
+                                        val dot = DeviceAccentPalette.resolve(
+                                            item.device.deviceId,
+                                            item.device.accentColorHex,
+                                            isLight
+                                        )
+                                        val dur = if (isWear) item.wearMs else item.musicMs
+                                        val targetDeviceId = item.device.deviceId
+                                        GooeyMenuItem(
+                                            id = "pick_$targetDeviceId",
+                                            label = item.device.displayName,
+                                            subtitle = deviceDuration(dur),
+                                            accentDot = dot,
+                                            selected = idx == pagerState.currentPage,
+                                            onClick = {
+                                                val liveIdx = latestItems.indexOfFirst { it.device.deviceId == targetDeviceId }
+                                                if (liveIdx >= 0) {
+                                                    scope.launch { pagerState.animateScrollToPage(liveIdx) }
+                                                }
+                                            }
+                                        )
+                                    }
+                                    openMenu(
+                                        pickerItems,
+                                        Icons.Rounded.KeyboardArrowDown,
+                                        c.textPrimary,
+                                        null,
+                                        GooeyMenuAlignment.End
+                                    )
+                                },
+                                recordSource = false
+                            )
+                        }
                     }
+                    // FlClash-style gooey droplet action menu (`⋮` button with cascading submenus)
                     if (items.isNotEmpty()) {
-                        CircularIconButton(
-                            icon = if (listMode) Icons.Rounded.ViewCarousel else Icons.Rounded.GridView,
-                            contentDescription = if (listMode) "切换轮播视图" else "切换列表视图",
-                            onClick = { listMode = !listMode },
-                            recordSource = false
-                        )
+                        GooeyPopupTriggerAnchor(triggerId = "devices_more_menu") { openMenu, _ ->
+                            CircularIconButton(
+                                icon = Icons.Rounded.MoreVert,
+                                contentDescription = "更多设备选项",
+                                onClick = {
+                                    val menuItems = buildList {
+                                        add(
+                                            GooeyMenuItem(
+                                                id = "metric_submenu",
+                                                label = "统计维度",
+                                                subtitle = if (isWear) "当前：佩戴时长" else "当前：听歌时长",
+                                                icon = Icons.Rounded.Tune,
+                                                submenuTitle = "统计维度",
+                                                submenuItems = listOf(
+                                                    GooeyMenuItem(
+                                                        id = "metric_wear",
+                                                        label = "佩戴时长",
+                                                        icon = Icons.Rounded.Headphones,
+                                                        selected = isWear,
+                                                        onClick = { onMetricModeChange(MetricMode.WEAR) }
+                                                    ),
+                                                    GooeyMenuItem(
+                                                        id = "metric_music",
+                                                        label = "听歌时长",
+                                                        icon = Icons.Rounded.MusicNote,
+                                                        selected = !isWear,
+                                                        onClick = { onMetricModeChange(MetricMode.MUSIC) }
+                                                    )
+                                                )
+                                            )
+                                        )
+                                        if (!listMode) {
+                                            add(
+                                                GooeyMenuItem(
+                                                    id = "ring_style_submenu",
+                                                    label = "星环风格",
+                                                    subtitle = if (panoramaMode) "当前：全景配色" else "当前：单设备聚焦",
+                                                    icon = Icons.Rounded.AutoAwesome,
+                                                    submenuTitle = "星环风格",
+                                                    submenuItems = listOf(
+                                                        GooeyMenuItem(
+                                                            id = "ring_focus",
+                                                            label = "单设备聚焦",
+                                                            subtitle = "随滑动聚光点亮当前耳机",
+                                                            selected = !panoramaMode,
+                                                            onClick = { panoramaMode = false }
+                                                        ),
+                                                        GooeyMenuItem(
+                                                            id = "ring_panorama",
+                                                            label = "全景配色",
+                                                            subtitle = "同时点亮全部耳机占比切片",
+                                                            selected = panoramaMode,
+                                                            onClick = { panoramaMode = true }
+                                                        )
+                                                    )
+                                                )
+                                            )
+                                        }
+                                        add(
+                                            GooeyMenuItem(
+                                                id = "toggle_view_mode",
+                                                label = if (listMode) "切换为星环轮播" else "切换为列表视图",
+                                                icon = if (listMode) Icons.Rounded.ViewCarousel else Icons.Rounded.GridView,
+                                                onClick = { listMode = !listMode }
+                                            )
+                                        )
+                                        if (items.size >= 2) {
+                                            add(
+                                                GooeyMenuItem(
+                                                    id = "compare_devices",
+                                                    label = "对比两副耳机",
+                                                    icon = Icons.AutoMirrored.Rounded.CompareArrows,
+                                                    runImmediately = false,
+                                                    onClick = {
+                                                        if (latestItems.size >= 2) showCompareSheet = true
+                                                    }
+                                                )
+                                            )
+                                        }
+                                    }
+                                    openMenu(
+                                        menuItems,
+                                        Icons.Rounded.MoreVert,
+                                        c.textPrimary,
+                                        null,
+                                        GooeyMenuAlignment.End
+                                    )
+                                },
+                                recordSource = false
+                            )
+                        }
                     }
                 }
             }
@@ -548,33 +685,27 @@ private fun CompactModePill(
     onToggle: () -> Unit
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
-    Box(
-        Modifier
-            .height(34.dp)
-            .clip(CircleShape)
-            .background(if (isLight) Color.Black.copy(alpha = 0.055f) else Color(0xFF14141B))
-            .border(0.8.dp, if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.11f), CircleShape)
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center
+    LiquidGlassChip(
+        onClick = onToggle,
+        accentColor = accentColor,
+        height = 36.dp,
+        horizontalPadding = 12.dp
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Spacer(Modifier.size(6.dp).background(accentColor, CircleShape))
-            Text(
-                text = if (mode == MetricMode.WEAR) "佩戴" else "听歌",
-                color = c.textPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+        Spacer(Modifier.size(6.dp).background(accentColor, CircleShape))
+        Text(
+            text = if (mode == MetricMode.WEAR) "佩戴" else "听歌",
+            color = c.textPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
 /**
- * Museum-grade Aurora Hardware Card:
- * Near-square sculpted obsidian squircle (`236.dp`) with silky multi-stop atmospheric nebula wash rising
- * from the bottom edge, free-floating 3D studio hardware render, sculptural duration typography, and zero clutter.
+ * Museum-grade Liquid Glass Aurora Hardware Card:
+ * Near-square sculpted optical glass squircle (`236.dp`) combining bilalgursen/liquid-glass bezel
+ * refraction with silky multi-stop atmospheric nebula wash, free-floating 3D hardware render,
+ * elastic press feedback, and sculptural duration typography.
  */
 @Composable
 private fun AuroraHardwareCarouselCard(
@@ -588,41 +719,62 @@ private fun AuroraHardwareCarouselCard(
 ) {
     val c = LocalEarStatsColors.current
     val isLight = c == EarStatsLightColors
+    val backdrop = LocalGlassBackdrop.current
     val recordSource = LocalRecordTapSource.current
     var boundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.982f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "aurora_card_press"
+    )
+
     val primaryMs = if (mode == MetricMode.WEAR) item.wearMs else item.musicMs
     val shape = RoundedCornerShape(28.dp)
-    val baseColor = if (isLight) Color(0xFFFFFFFF) else Color(0xFF0D0D11)
-    val borderBrush = Brush.verticalGradient(
+    val baseColor = if (isLight) Color(0xFFFFFFFF).copy(alpha = 0.76f) else Color(0xFF16171E).copy(alpha = 0.64f)
+    val borderBrush = Brush.linearGradient(
         colors = listOf(
-            if (isLight) Color.Black.copy(alpha = 0.07f) else Color.White.copy(alpha = lerp(0.08f, 0.16f, focusFactor)),
-            accentColor.copy(alpha = lerp(0.14f, if (isLight) 0.38f else 0.54f, focusFactor))
+            if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = lerp(0.14f, 0.28f, focusFactor)),
+            if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.06f),
+            accentColor.copy(alpha = lerp(0.20f, if (isLight) 0.42f else 0.58f, focusFactor))
         )
     )
 
-    val pulseTransition = rememberInfiniteTransition(label = "live_conn_dot")
-    val livePulse by pulseTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "pulse"
-    )
-
-    Box(
-        modifier = modifier
-            .height(236.dp)
-            .onGloballyPositioned { boundsInRoot = it.boundsInRoot() }
-            .clip(shape)
-            .background(baseColor)
-            .drawBehind {
+    val surfaceMod = if (backdrop != null) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                vibrancy()
+                blur(4.5.dp.toPx())
+                lens(
+                    refractionHeight = 12.dp.toPx(),
+                    refractionAmount = 16.dp.toPx(),
+                    depthEffect = true,
+                    chromaticAberration = false
+                )
+            },
+            highlight = { Highlight.Default.copy(alpha = lerp(0.24f, if (isLight) 0.62f else 0.42f, focusFactor)) },
+            shadow = { Shadow(radius = 20.dp, color = Color.Black.copy(alpha = if (isLight) 0.09f else 0.42f)) },
+            innerShadow = { InnerShadow(radius = 2.dp, alpha = if (isLight) 0.04f else 0.16f) },
+            onDrawSurface = {
+                drawRect(baseColor)
+                // Top-edge glass catchlight
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (isLight) 0.28f else 0.085f),
+                        0.30f to Color.Transparent
+                    )
+                )
                 // Layer 1: Wide silky aurora nebula rising smoothly across the bottom 55% of the card
                 drawRect(
                     brush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
                         0.46f to Color.Transparent,
-                        0.78f to accentColor.copy(alpha = (if (isLight) 0.11f else 0.22f) * lerp(0.55f, 1f, focusFactor)),
-                        1.0f to accentColor.copy(alpha = (if (isLight) 0.24f else 0.46f) * lerp(0.55f, 1f, focusFactor))
+                        0.78f to accentColor.copy(alpha = (if (isLight) 0.12f else 0.24f) * lerp(0.55f, 1f, focusFactor)),
+                        1.0f to accentColor.copy(alpha = (if (isLight) 0.24f else 0.48f) * lerp(0.55f, 1f, focusFactor))
                     )
                 )
                 // Layer 2: Soft off-center jewel core bloom at bottom-right for dimensional aurora depth
@@ -630,7 +782,7 @@ private fun AuroraHardwareCarouselCard(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = (if (isLight) 0.20f else 0.42f) * focusFactor),
+                            accentColor.copy(alpha = (if (isLight) 0.20f else 0.44f) * focusFactor),
                             accentColor.copy(alpha = (if (isLight) 0.06f else 0.12f) * focusFactor),
                             Color.Transparent
                         ),
@@ -645,7 +797,7 @@ private fun AuroraHardwareCarouselCard(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = (if (isLight) 0.12f else 0.26f) * focusFactor),
+                            accentColor.copy(alpha = (if (isLight) 0.12f else 0.28f) * focusFactor),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.18f, size.height * 1.05f),
@@ -655,8 +807,36 @@ private fun AuroraHardwareCarouselCard(
                     center = Offset(size.width * 0.18f, size.height * 1.05f)
                 )
             }
-            .border(0.95.dp, borderBrush, shape)
-            .clickable {
+        )
+    } else {
+        Modifier
+            .clip(shape)
+            .background(if (isLight) Color.White else Color(0xFF0D0D11))
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.50f to Color.Transparent,
+                        1.0f to accentColor.copy(alpha = (if (isLight) 0.24f else 0.46f) * lerp(0.55f, 1f, focusFactor))
+                    )
+                )
+            }
+    }
+
+    Box(
+        modifier = modifier
+            .height(236.dp)
+            .onGloballyPositioned { boundsInRoot = it.boundsInRoot() }
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .then(surfaceMod)
+            .border(1.dp, borderBrush, shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) {
                 boundsInRoot?.let { recordSource(TapSourceBounds(it, 28.dp)) }
                 onClick()
             }
@@ -688,6 +868,13 @@ private fun AuroraHardwareCarouselCard(
                     modifier = Modifier.weight(1f)
                 )
                 if (activeConnection != null) {
+                    val pulseTransition = rememberInfiniteTransition(label = "live_conn_dot")
+                    val livePulse by pulseTransition.animateFloat(
+                        initialValue = 0.45f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+                        label = "pulse"
+                    )
                     Row(
                         Modifier
                             .clip(CircleShape)
@@ -749,10 +936,16 @@ private fun TelemetryChip(
 ) {
     val c = LocalEarStatsColors.current
     val isLight = c == EarStatsLightColors
+    val shape = RoundedCornerShape(14.dp)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (isLight) Color.Black.copy(alpha = 0.035f) else Color(0xFF16161D))
+            .clip(shape)
+            .background(if (isLight) Color.Black.copy(alpha = 0.038f) else Color(0xFF0A0B0F).copy(alpha = 0.56f))
+            .border(
+                0.75.dp,
+                if (isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.08f),
+                shape
+            )
             .padding(horizontal = 6.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -870,13 +1063,12 @@ private fun CompareSelectorRow(
         ) {
             items.forEachIndexed { idx, item ->
                 val sel = idx == selectedIdx
-                Box(
-                    Modifier
-                        .clip(CircleShape)
-                        .background(if (sel) accent.copy(alpha = 0.22f) else c.innerSurface)
-                        .border(0.8.dp, if (sel) accent else c.borderHairline, CircleShape)
-                        .clickable { onSelect(idx) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                LiquidGlassChip(
+                    onClick = { onSelect(idx) },
+                    selected = sel,
+                    accentColor = accent,
+                    height = 30.dp,
+                    horizontalPadding = 10.dp
                 ) {
                     Text(
                         item.device.displayName,

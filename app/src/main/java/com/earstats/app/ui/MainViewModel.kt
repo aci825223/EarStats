@@ -95,6 +95,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             onResult?.invoke(saved)
         }
     }
+    fun updateDeviceAccentColor(
+        deviceId: String,
+        accentColorHex: String?,
+        onResult: ((Boolean) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val saved = writeLock.withLock {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        repo.await().updateDeviceAccentColor(deviceId, accentColorHex)
+                    }.getOrDefault(false)
+                }
+            }
+            onResult?.invoke(saved)
+        }
+    }
     private fun setting(change: AppSettingsState.()->AppSettingsState) = mutate { it.updateSettings(it.prefs.settings().change()) }
     fun updateShowInSystemSettings(enabled: Boolean) = setting { copy(showInSystemSettings=enabled) }
     fun updateSettingsMountTarget(target: SettingsMountTarget) = setting { copy(settingsMountTarget=target) }

@@ -9,6 +9,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,7 +54,93 @@ fun StatsScreen(
     val r = uiState.personalRecords
     val s = uiState.periodStats
     LazyColumn(modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenHeader("趋势") }
+        item {
+            ScreenHeader(
+                title = "趋势",
+                trailing = {
+                    GooeyPopupTriggerAnchor(triggerId = "stats_more_menu") { openMenu, _ ->
+                        CircularIconButton(
+                            icon = Icons.Rounded.MoreVert,
+                            contentDescription = "更多趋势选项",
+                            onClick = {
+                                val menuItems = buildList {
+                                    add(
+                                        GooeyMenuItem(
+                                            id = "stats_metric",
+                                            label = "统计维度",
+                                            subtitle = if (wear) "当前：佩戴时长" else "当前：听歌时长",
+                                            icon = Icons.Rounded.Tune,
+                                            submenuTitle = "统计维度",
+                                            submenuItems = listOf(
+                                                GooeyMenuItem(
+                                                    id = "stats_wear",
+                                                    label = "佩戴时长",
+                                                    icon = Icons.Rounded.Headphones,
+                                                    selected = wear,
+                                                    onClick = { onMetricModeChange(MetricMode.WEAR) }
+                                                ),
+                                                GooeyMenuItem(
+                                                    id = "stats_music",
+                                                    label = "听歌时长",
+                                                    icon = Icons.Rounded.MusicNote,
+                                                    selected = !wear,
+                                                    onClick = { onMetricModeChange(MetricMode.MUSIC) }
+                                                )
+                                            )
+                                        )
+                                    )
+                                    add(
+                                        GooeyMenuItem(
+                                            id = "stats_period",
+                                            label = "统计周期",
+                                            subtitle = when (uiState.period) {
+                                                StatsPeriod.WEEK -> "当前：周"
+                                                StatsPeriod.MONTH -> "当前：月"
+                                                StatsPeriod.YEAR -> "当前：年"
+                                                StatsPeriod.ALL -> "当前：总计"
+                                            },
+                                            icon = Icons.Rounded.CalendarMonth,
+                                            submenuTitle = "统计周期",
+                                            submenuItems = listOf(
+                                                StatsPeriod.WEEK to "周",
+                                                StatsPeriod.MONTH to "月",
+                                                StatsPeriod.YEAR to "年",
+                                                StatsPeriod.ALL to "总计"
+                                            ).map { (period, label) ->
+                                                GooeyMenuItem(
+                                                    id = "stats_p_${period.name}",
+                                                    label = label,
+                                                    selected = uiState.period == period,
+                                                    onClick = { onPeriodChange(period) }
+                                                )
+                                            }
+                                        )
+                                    )
+                                    if (uiState.period != StatsPeriod.ALL && uiState.periodOffset < 0) {
+                                        add(
+                                            GooeyMenuItem(
+                                                id = "stats_back_today",
+                                                label = "回到当前周期",
+                                                icon = Icons.Rounded.Today,
+                                                onClick = { onShiftPeriod(-uiState.periodOffset) }
+                                            )
+                                        )
+                                    }
+                                }
+                                openMenu(
+                                    menuItems,
+                                    Icons.Rounded.MoreVert,
+                                    c.textPrimary,
+                                    null,
+                                    GooeyMenuAlignment.End
+                                )
+                            },
+                            recordSource = false
+                        )
+                    }
+                }
+            )
+        }
         item {
             ObsidianSegmentedControl(
                 listOf("佩戴时长", "听歌时长"), uiState.metricMode.ordinal,
@@ -115,10 +207,20 @@ fun StatsScreen(
             )
         }
         if (s == null) item { Note("正在读取统计…") } else {
-            item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { onShiftPeriod(-1) }, enabled = s.period != StatsPeriod.ALL) { Icon(Icons.Outlined.ChevronLeft, "上一周期") }
+            item { Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                LiquidGlassMiniIconButton(
+                    icon = Icons.Outlined.ChevronLeft,
+                    contentDescription = "上一周期",
+                    onClick = { onShiftPeriod(-1) },
+                    enabled = s.period != StatsPeriod.ALL
+                )
                 Text(periodTitle(s), fontWeight = FontWeight.Bold)
-                IconButton(onClick = { onShiftPeriod(1) }, enabled = s.period != StatsPeriod.ALL && uiState.periodOffset < 0) { Icon(Icons.Outlined.ChevronRight, "下一周期") }
+                LiquidGlassMiniIconButton(
+                    icon = Icons.Outlined.ChevronRight,
+                    contentDescription = "下一周期",
+                    onClick = { onShiftPeriod(1) },
+                    enabled = s.period != StatsPeriod.ALL && uiState.periodOffset < 0
+                )
             } }
             item { MatteCard(Modifier.fillMaxWidth()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Schedule, null, tint = accent); Heading("累计${metric}时长") }

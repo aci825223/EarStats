@@ -98,6 +98,15 @@ class EarStatsRepository private constructor(private val context:Context) {
         if (live.value.device?.deviceId == deviceId) live.value = live.value.copy(device = edited)
         changed()
     }
+
+    @Synchronized fun updateDeviceAccentColor(deviceId: String, accentColorHex: String?): Boolean {
+        val current = devices().find { it.deviceId == deviceId } ?: return false
+        val edited = current.copy(accentColorHex = accentColorHex)
+        db.saveDevice(edited)
+        if (live.value.device?.deviceId == deviceId) live.value = live.value.copy(device = edited)
+        changed()
+        return true
+    }
     @Synchronized fun updateSettings(settings:AppSettingsState){if(settings.hideLauncherIcon!=prefs.settings().hideLauncherIcon)setLauncherIconHidden(context,settings.hideLauncherIcon);prefs.save(settings);if(settings.demoModeEnabled)DemoDataSeeder.seedIfNeeded(db);changed()}
     @Synchronized fun setDemoModeEnabled(enabled:Boolean)=updateSettings(prefs.settings().copy(demoModeEnabled=enabled))
     @Synchronized fun recordSession(device:HeadphoneDevice,session:WearSession,tracks:List<MusicSession> = emptyList()):Long { require(device.deviceId==session.deviceId);val id=db.transaction { db.saveDevice(device);db.saveWear(session).also { parent-> tracks.forEach { require(it.deviceId==device.deviceId && it.startTime>=session.startTime && it.endTime<=session.endTime);db.saveMusic(it.copy(wearSessionId=parent)) } } };changed();return id }

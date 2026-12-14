@@ -42,18 +42,15 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material.icons.rounded.Today
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -103,7 +100,14 @@ import com.earstats.app.ui.components.DeviceIcon
 import com.earstats.app.ui.components.DevicePhotoStore
 import com.earstats.app.ui.components.DeviceVisual
 import com.earstats.app.ui.components.DurationText
+import com.earstats.app.ui.components.GooeyMenuAlignment
+import com.earstats.app.ui.components.GooeyMenuItem
+import com.earstats.app.ui.components.GooeyPopupTriggerAnchor
+import com.earstats.app.ui.components.LiquidGlassBadge
+import com.earstats.app.ui.components.LiquidGlassChip
+import com.earstats.app.ui.components.LiquidGlassMiniIconButton
 import com.earstats.app.ui.components.LiquidGlassPillButton
+import com.earstats.app.ui.components.LocalGlassBackdrop
 import com.earstats.app.ui.components.MatteCard
 import com.earstats.app.ui.components.ObsidianSegmentedControl
 import com.earstats.app.ui.components.PolarHourClockChart
@@ -112,6 +116,14 @@ import com.earstats.app.ui.components.displayLabel
 import com.earstats.app.ui.components.formatCompactDuration
 import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.InnerShadow
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.Capsule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -145,11 +157,18 @@ fun DeviceDetailScreen(
         customPhotoPath: String?,
         onResult: (Boolean) -> Unit
     ) -> Unit,
+    onUpdateDeviceAccentColor: (
+        deviceId: String,
+        accentColorHex: String?,
+        onResult: (Boolean) -> Unit
+    ) -> Unit = { _, _, onResult -> onResult(false) },
+    menuTriggerEnabled: Boolean = true,
     modifier: Modifier = Modifier,
     animationSpeed: Float = 0.75f
 ) {
     val c = LocalEarStatsColors.current
     val isLight = c == EarStatsLightColors
+    val context = LocalContext.current
     val d = stats?.device
     val accentColor = remember(d?.deviceId, d?.accentColorHex, isLight) {
         if (d != null) DeviceAccentPalette.resolve(d.deviceId, d.accentColorHex, isLight)
@@ -157,7 +176,6 @@ fun DeviceDetailScreen(
     }
 
     var editing by rememberSaveable(d?.deviceId) { mutableStateOf(false) }
-    var menuExpanded by remember { mutableStateOf(false) }
     var menuButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val editProgress = remember { Animatable(0f) }
@@ -211,37 +229,103 @@ fun DeviceDetailScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 if (d != null) {
-                    Box(
-                        Modifier.onGloballyPositioned { menuButtonBounds = it.boundsInRoot() }
-                    ) {
+                    GooeyPopupTriggerAnchor(
+                        triggerId = "device_detail_more",
+                        modifier = Modifier.onGloballyPositioned { menuButtonBounds = it.boundsInRoot() }
+                    ) { openMenu, _ ->
                         CircularIconButton(
-                            icon = Icons.Rounded.MoreHoriz,
+                            icon = Icons.Rounded.MoreVert,
                             contentDescription = "更多操作",
-                            onClick = { menuExpanded = true },
+                            enabled = menuTriggerEnabled,
+                            onClick = {
+                                val currentMode = stats.metricMode
+                                val targetDeviceId = d.deviceId
+                                val colorSubmenu = buildList {
+                                    add(
+                                        GooeyMenuItem(
+                                            id = "accent_auto",
+                                            label = "自动配色",
+                                            selected = d.accentColorHex.isNullOrBlank(),
+                                            onClick = {
+                                                onUpdateDeviceAccentColor(targetDeviceId, null) { ok ->
+                                                    if (!ok) Toast.makeText(context, "未能更新配色，请重试", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        )
+                                    )
+                                    DeviceAccentPalette.presets.forEach { preset ->
+                                        val swatch = if (isLight) preset.lightColor else preset.darkColor
+                                        add(
+                                            GooeyMenuItem(
+                                                id = "accent_${preset.hex}",
+                                                label = preset.name,
+                                                accentDot = swatch,
+                                                selected = d.accentColorHex.equals(preset.hex, ignoreCase = true),
+                                                onClick = {
+                                                    onUpdateDeviceAccentColor(targetDeviceId, preset.hex) { ok ->
+                                                        if (!ok) Toast.makeText(context, "未能更新配色，请重试", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            )
+                                        )
+                                    }
+                                }
+                                val menuItems = listOf(
+                                    GooeyMenuItem(
+                                        id = "edit_profile",
+                                        label = "自定义档案",
+                                        subtitle = "名称 / 实拍图 / 硬件样式",
+                                        icon = Icons.Rounded.Edit,
+                                        runImmediately = false,
+                                        onClick = { editing = true }
+                                    ),
+                                    GooeyMenuItem(
+                                        id = "accent_submenu",
+                                        label = "专属配色",
+                                        icon = Icons.Rounded.Palette,
+                                        submenuTitle = "专属配色",
+                                        submenuItems = colorSubmenu
+                                    ),
+                                    GooeyMenuItem(
+                                        id = "detail_metric_submenu",
+                                        label = "统计维度",
+                                        subtitle = if (currentMode == MetricMode.WEAR) "当前：佩戴时长" else "当前：听歌时长",
+                                        icon = Icons.Rounded.Headphones,
+                                        submenuTitle = "统计维度",
+                                        submenuItems = listOf(
+                                            GooeyMenuItem(
+                                                id = "detail_wear",
+                                                label = "佩戴时长",
+                                                icon = Icons.Rounded.Headphones,
+                                                selected = currentMode == MetricMode.WEAR,
+                                                onClick = { onMetricModeChange(MetricMode.WEAR) }
+                                            ),
+                                            GooeyMenuItem(
+                                                id = "detail_music",
+                                                label = "听歌时长",
+                                                icon = Icons.Rounded.MusicNote,
+                                                selected = currentMode == MetricMode.MUSIC,
+                                                onClick = { onMetricModeChange(MetricMode.MUSIC) }
+                                            )
+                                        )
+                                    ),
+                                    GooeyMenuItem(
+                                        id = "share_device",
+                                        label = "分享设备聆听报告",
+                                        icon = Icons.Outlined.Share,
+                                        onClick = { onShareDevice(targetDeviceId) }
+                                    )
+                                )
+                                openMenu(
+                                    menuItems,
+                                    Icons.Rounded.MoreVert,
+                                    c.textPrimary,
+                                    null,
+                                    GooeyMenuAlignment.End
+                                )
+                            },
                             recordSource = false
                         )
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                            containerColor = if (isLight) Color.White else Color(0xFF17171F)
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("自定义档案（实拍图 / 配色）", color = c.textPrimary) },
-                                leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = accentColor) },
-                                onClick = {
-                                    menuExpanded = false
-                                    editing = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("分享设备聆听报告", color = c.textPrimary) },
-                                leadingIcon = { Icon(Icons.Outlined.Share, null, tint = c.textSecondary) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onShareDevice(d.deviceId)
-                                }
-                            )
-                        }
                     }
                 }
             }
@@ -293,28 +377,28 @@ fun DeviceDetailScreen(
                             onSelect = { onPeriodChange(StatsPeriod.entries[it]) }
                         )
                         Row(
-                            Modifier.fillMaxWidth(),
+                            Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(
+                            LiquidGlassMiniIconButton(
+                                icon = Icons.Outlined.ChevronLeft,
+                                contentDescription = "上一周期",
                                 onClick = { onShiftPeriod(-1) },
                                 enabled = stats.period != StatsPeriod.ALL
-                            ) {
-                                Icon(Icons.Outlined.ChevronLeft, contentDescription = "上一周期")
-                            }
+                            )
                             Text(
                                 text = stats.periodLabel,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = c.textPrimary
                             )
-                            IconButton(
+                            LiquidGlassMiniIconButton(
+                                icon = Icons.Outlined.ChevronRight,
+                                contentDescription = "下一周期",
                                 onClick = { onShiftPeriod(1) },
                                 enabled = stats.period != StatsPeriod.ALL && stats.periodOffset < 0
-                            ) {
-                                Icon(Icons.Outlined.ChevronRight, contentDescription = "下一周期")
-                            }
+                            )
                         }
                     }
                 }
@@ -708,11 +792,47 @@ private fun CompactMetricToggle(
 ) {
     val c = LocalEarStatsColors.current
     val isLight = c == EarStatsLightColors
-    Row(
+    val backdrop = LocalGlassBackdrop.current
+    val capsule = remember { Capsule() }
+    val trackGlass = if (backdrop != null) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { capsule },
+            effects = {
+                vibrancy()
+                blur(5.dp.toPx())
+                lens(
+                    refractionHeight = 6.dp.toPx(),
+                    refractionAmount = 10.dp.toPx(),
+                    depthEffect = true,
+                    chromaticAberration = false
+                )
+            },
+            highlight = { Highlight.Default.copy(alpha = if (isLight) 0.55f else 0.30f) },
+            shadow = { Shadow(radius = 6.dp, color = Color.Black.copy(alpha = if (isLight) 0.06f else 0.28f)) },
+            onDrawSurface = {
+                drawRect(if (isLight) Color.White.copy(alpha = 0.66f) else Color(0xFF181920).copy(alpha = 0.68f))
+            }
+        )
+    } else {
         Modifier
             .clip(CircleShape)
             .background(if (isLight) Color.Black.copy(alpha = 0.055f) else Color(0xFF14141B))
-            .border(0.75.dp, if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f), CircleShape)
+    }
+
+    Row(
+        Modifier
+            .then(trackGlass)
+            .border(
+                0.85.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.22f),
+                        if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.06f)
+                    )
+                ),
+                CircleShape
+            )
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -721,7 +841,11 @@ private fun CompactMetricToggle(
             Box(
                 Modifier
                     .clip(CircleShape)
-                    .background(if (selected) accentColor.copy(alpha = if (isLight) 0.18f else 0.28f) else Color.Transparent)
+                    .background(if (selected) accentColor.copy(alpha = if (isLight) 0.20f else 0.32f) else Color.Transparent)
+                    .then(
+                        if (selected) Modifier.border(0.75.dp, accentColor.copy(alpha = 0.55f), CircleShape)
+                        else Modifier
+                    )
                     .clickable { onSelect(m) }
                     .padding(horizontal = 13.dp, vertical = 6.dp)
             ) {
@@ -747,28 +871,47 @@ private fun DeviceHeroSummaryCard(
 ) {
     val c = LocalEarStatsColors.current
     val isLight = c == EarStatsLightColors
+    val backdrop = LocalGlassBackdrop.current
     val shape = RoundedCornerShape(26.dp)
-    val baseBg = if (isLight) Color.White else Color(0xFF0E0E13)
+    val baseBg = if (isLight) Color.White.copy(alpha = 0.76f) else Color(0xFF17181F).copy(alpha = 0.64f)
 
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(baseBg)
-            .drawBehind {
-                // Bottom-right silky aurora wash matching the video's detail hero card
+    val heroGlassMod = if (backdrop != null) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                vibrancy()
+                blur(4.5.dp.toPx())
+                lens(
+                    refractionHeight = 12.dp.toPx(),
+                    refractionAmount = 16.dp.toPx(),
+                    depthEffect = true,
+                    chromaticAberration = false
+                )
+            },
+            highlight = { Highlight.Default.copy(alpha = if (isLight) 0.60f else 0.40f) },
+            shadow = { Shadow(radius = 18.dp, color = Color.Black.copy(alpha = if (isLight) 0.08f else 0.38f)) },
+            innerShadow = { InnerShadow(radius = 2.dp, alpha = if (isLight) 0.04f else 0.16f) },
+            onDrawSurface = {
+                drawRect(baseBg)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (isLight) 0.28f else 0.085f),
+                        0.30f to Color.Transparent
+                    )
+                )
                 drawRect(
                     brush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.50f to Color.Transparent,
-                        1.0f to accentColor.copy(alpha = if (isLight) 0.18f else 0.34f)
+                        0.48f to Color.Transparent,
+                        1.0f to accentColor.copy(alpha = if (isLight) 0.18f else 0.36f)
                     )
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = if (isLight) 0.22f else 0.42f),
-                            accentColor.copy(alpha = if (isLight) 0.05f else 0.10f),
+                            accentColor.copy(alpha = if (isLight) 0.22f else 0.44f),
+                            accentColor.copy(alpha = if (isLight) 0.05f else 0.11f),
                             Color.Transparent
                         ),
                         center = Offset(size.width * 0.82f, size.height * 0.94f),
@@ -778,12 +921,33 @@ private fun DeviceHeroSummaryCard(
                     center = Offset(size.width * 0.82f, size.height * 0.94f)
                 )
             }
+        )
+    } else {
+        Modifier
+            .clip(shape)
+            .background(if (isLight) Color.White else Color(0xFF0E0E13))
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.50f to Color.Transparent,
+                        1.0f to accentColor.copy(alpha = if (isLight) 0.18f else 0.34f)
+                    )
+                )
+            }
+    }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .then(heroGlassMod)
             .border(
-                0.9.dp,
-                Brush.verticalGradient(
+                0.95.dp,
+                Brush.linearGradient(
                     colors = listOf(
-                        if (isLight) Color.Black.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.13f),
-                        accentColor.copy(alpha = if (isLight) 0.32f else 0.46f)
+                        if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.26f),
+                        if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.06f),
+                        accentColor.copy(alpha = if (isLight) 0.36f else 0.54f)
                     )
                 ),
                 shape
@@ -828,31 +992,11 @@ private fun DeviceHeroSummaryCard(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val secondaryLabel = if (stats.metricMode == MetricMode.WEAR) "听歌" else "佩戴"
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.08f))
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            "$secondaryLabel ${formatCompactDuration(lifetimeSecondaryMs)}",
-                            color = c.textSecondary,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(accentColor.copy(alpha = if (isLight) 0.14f else 0.22f))
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            "占 ${String.format(Locale.ROOT, "%.1f%%", lifetimeSharePercent)}",
-                            color = accentColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    LiquidGlassBadge("$secondaryLabel ${formatCompactDuration(lifetimeSecondaryMs)}")
+                    LiquidGlassBadge(
+                        text = "占 ${String.format(Locale.ROOT, "%.1f%%", lifetimeSharePercent)}",
+                        accentColor = accentColor
+                    )
                 }
             }
 
@@ -1125,33 +1269,25 @@ private fun DeviceProfileEditOverlay(
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                Modifier
-                                    .clip(CircleShape)
-                                    .background(previewAccent.copy(alpha = if (isLight) 0.14f else 0.22f))
-                                    .border(0.8.dp, previewAccent.copy(alpha = 0.45f), CircleShape)
-                                    .clickable {
-                                        photoPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            LiquidGlassChip(
+                                onClick = {
+                                    photoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                selected = true,
+                                accentColor = previewAccent,
+                                height = 34.dp,
+                                horizontalPadding = 12.dp
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(Icons.Rounded.PhotoLibrary, null, tint = previewAccent, modifier = Modifier.size(15.dp))
-                                    Text("选择耳机实拍图", color = c.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                }
+                                Icon(Icons.Rounded.PhotoLibrary, null, tint = previewAccent, modifier = Modifier.size(15.dp))
+                                Text("选择耳机实拍图", color = c.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                             if (!photoPath.isNullOrBlank()) {
-                                Box(
-                                    Modifier
-                                        .clip(CircleShape)
-                                        .background(c.innerSurface)
-                                        .clickable { photoPath = null }
-                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                LiquidGlassChip(
+                                    onClick = { photoPath = null },
+                                    height = 34.dp,
+                                    horizontalPadding = 10.dp
                                 ) {
                                     Text("清除", color = c.textSecondary, fontSize = 12.sp)
                                 }
@@ -1177,17 +1313,12 @@ private fun DeviceProfileEditOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val autoSelected = colorHex.isNullOrBlank()
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(if (autoSelected) c.elevatedSurface else c.innerSurface)
-                            .border(
-                                if (autoSelected) 1.5.dp else 0.8.dp,
-                                if (autoSelected) c.textPrimary else c.borderHairline,
-                                CircleShape
-                            )
-                            .clickable { colorHex = null }
-                            .padding(horizontal = 11.dp, vertical = 7.dp)
+                    LiquidGlassChip(
+                        onClick = { colorHex = null },
+                        selected = autoSelected,
+                        accentColor = previewAccent,
+                        height = 34.dp,
+                        horizontalPadding = 12.dp
                     ) {
                         Text("自动", fontSize = 12.sp, fontWeight = if (autoSelected) FontWeight.Bold else FontWeight.Normal)
                     }
@@ -1217,41 +1348,54 @@ private fun DeviceProfileEditOverlay(
                 Text("硬件立体样式", color = c.textSecondary, fontSize = 13.sp)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DeviceIconKey.entries.forEach { k ->
-                        FilterChip(
-                            selected = k == icon,
+                        val picked = k == icon
+                        LiquidGlassChip(
                             onClick = { icon = k },
-                            label = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    DeviceIcon(
-                                        k,
-                                        Modifier
-                                            .size(26.dp)
-                                            .semantics { contentDescription = k.name }
-                                    )
-                                    Text(k.displayLabel, fontSize = 11.sp)
-                                }
-                            }
-                        )
+                            selected = picked,
+                            accentColor = previewAccent,
+                            height = 36.dp,
+                            horizontalPadding = 10.dp
+                        ) {
+                            DeviceIcon(
+                                k,
+                                Modifier
+                                    .size(24.dp)
+                                    .semantics { contentDescription = k.name }
+                            )
+                            Text(
+                                k.displayLabel,
+                                fontSize = 11.5.sp,
+                                color = if (picked) c.textPrimary else c.textSecondary,
+                                fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
                     }
                 }
 
                 Text("设备类型", color = c.textSecondary, fontSize = 13.sp)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DeviceType.entries.forEach { t ->
-                        FilterChip(
-                            selected = t == type,
+                        val picked = t == type
+                        LiquidGlassChip(
                             onClick = { type = t },
-                            label = { Text(t.caption) }
-                        )
+                            selected = picked,
+                            accentColor = previewAccent,
+                            height = 34.dp,
+                            horizontalPadding = 12.dp
+                        ) {
+                            Text(
+                                t.caption,
+                                fontSize = 12.sp,
+                                color = if (picked) c.textPrimary else c.textSecondary,
+                                fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
                     }
                 }
 
