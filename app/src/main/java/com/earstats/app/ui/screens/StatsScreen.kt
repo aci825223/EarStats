@@ -6,7 +6,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -16,20 +15,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.earstats.app.data.*
 import com.earstats.app.ui.MainUiState
 import com.earstats.app.ui.components.*
+import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-@Composable fun StatsScreen(uiState: MainUiState, onOpenSettings: () -> Unit, onMetricModeChange: (MetricMode) -> Unit, onPeriodChange: (StatsPeriod) -> Unit, onShiftPeriod: (Int) -> Unit, onOpenDevice: (String) -> Unit, modifier: Modifier = Modifier) {
+@Composable
+fun StatsScreen(
+    uiState: MainUiState,
+    onMetricModeChange: (MetricMode) -> Unit,
+    onPeriodChange: (StatsPeriod) -> Unit,
+    onShiftPeriod: (Int) -> Unit,
+    onOpenDevice: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val c = LocalEarStatsColors.current
     val wear = uiState.metricMode == MetricMode.WEAR
     val metric = if (wear) "佩戴" else "听歌"
@@ -37,31 +48,72 @@ import kotlin.math.roundToInt
     val r = uiState.personalRecords
     val s = uiState.periodStats
     LazyColumn(modifier.fillMaxSize(), contentPadding = screenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenHeader("统计", onOpenSettings) }
-        item { FlatSegmentedControl(listOf("佩戴时长", "听歌时长"), uiState.metricMode.ordinal, { onMetricModeChange(MetricMode.values()[it]) }) }
-        item { SectionTitle("个人纪录", if (r != null) "已读取历史" else "读取中…") }
+        item { ScreenHeader("趋势") }
+        item {
+            ObsidianSegmentedControl(
+                listOf("佩戴时长", "听歌时长"), uiState.metricMode.ordinal,
+                { onMetricModeChange(MetricMode.entries[it]) }
+            )
+        }
+        item { SectionTitle("个人纪录", if (r != null) "全部历史" else "读取中…") }
         if (r != null) {
-            item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
-                Record("单日最长", r.longestDayLabel, Modifier.weight(1f).fillMaxHeight()) { DurationText(r.longestDayMs, 24.sp, 11.sp) }
-                Record("单次最长", r.longestSessionRange, Modifier.weight(1f).fillMaxHeight()) { DurationText(r.longestSessionMs, 24.sp, 11.sp) }
-            } }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
-                Record("连续记录最长", r.longestStreakRange, Modifier.weight(1f).fillMaxHeight()) { Big("${r.longestStreakDays} 天") }
-                val month = r.longestMonthLabel.split('-')
-                Record("单月最长", if (month.size == 2) "${month[0]} 年 ${month[1]} 月" else r.longestMonthLabel, Modifier.weight(1f).fillMaxHeight()) { DurationText(r.longestMonthMs, 24.sp, 11.sp) }
-            } }
+            item {
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Record("单日最长", r.longestDayLabel, Icons.Outlined.WbSunny, accent, Modifier.weight(1f).fillMaxHeight()) {
+                        DurationText(r.longestDayMs, 24.sp, 11.sp)
+                    }
+                    Record("单次最长", r.longestSessionRange, Icons.Outlined.Schedule, accent, Modifier.weight(1f).fillMaxHeight()) {
+                        DurationText(r.longestSessionMs, 24.sp, 11.sp)
+                    }
+                }
+            }
+            item {
+                Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Record("最长连续记录", r.longestStreakRange, Icons.Outlined.LocalFireDepartment, accent, Modifier.weight(1f).fillMaxHeight()) {
+                        Big("${r.longestStreakDays} 天")
+                    }
+                    val month = r.longestMonthLabel.split('-')
+                    val label = if (month.size == 2) "${month[0]} 年 ${month[1]} 月" else r.longestMonthLabel
+                    Record("单月最长", label, Icons.Outlined.CalendarMonth, accent, Modifier.weight(1f).fillMaxHeight()) {
+                        DurationText(r.longestMonthMs, 24.sp, 11.sp)
+                    }
+                }
+            }
             item {
                 val device = r.mostUsedDevice
-                MatteCard(Modifier.fillMaxWidth(), onClick = device?.let { { onOpenDevice(it.deviceId) } }) {
-                    Note(if (wear) "最常戴耳机" else "最常听歌耳机"); Gap()
-                    if (device == null) Note("暂无设备记录") else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        DeviceIcon(device.iconKey); Column { Heading(device.displayName); DurationText(r.mostUsedDeviceMs, 34.sp); Note("已读取历史累计") }
+                val deviceAccent = device?.let {
+                    DeviceAccentPalette.resolve(it.deviceId, it.accentColorHex, c == EarStatsLightColors)
+                }
+                MatteCard(
+                    Modifier.fillMaxWidth(),
+                    onClick = device?.let { { onOpenDevice(it.deviceId) } },
+                    ambientGlow = deviceAccent,
+                    contentPadding = 18.dp
+                ) {
+                    Note(if (wear) "最常佩戴的耳机" else "最常用来听歌的耳机")
+                    Gap()
+                    if (device == null || deviceAccent == null) {
+                        Note("暂无设备记录")
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            DeviceVisual(device.iconKey, device.customPhotoPath, deviceAccent, size = 64.dp, framed = false)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(device.displayName, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                DurationText(r.mostUsedDeviceMs, 30.sp)
+                                Note("累计${metric}时长")
+                            }
+                        }
                     }
                 }
             }
         }
-        item { Heading("周期控制") }
-        item { FlatSegmentedControl(listOf("周", "月", "年", "总共"), uiState.period.ordinal, { onPeriodChange(StatsPeriod.values()[it]) }) }
+        item { Heading("周期趋势") }
+        item {
+            ObsidianSegmentedControl(
+                listOf("周", "月", "年", "总计"), uiState.period.ordinal,
+                { onPeriodChange(StatsPeriod.entries[it]) }
+            )
+        }
         if (s == null) item { Note("正在读取统计…") } else {
             item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { onShiftPeriod(-1) }, enabled = s.period != StatsPeriod.ALL) { Icon(Icons.Outlined.ChevronLeft, "上一周期") }
@@ -112,23 +164,39 @@ private fun periodTitle(s: PeriodStats): String {
 @Composable private fun SectionTitle(title: String, meta: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Heading(title); Spacer(Modifier.weight(1f)); Note(meta) }
 }
-@Composable private fun Record(title: String, detail: String, modifier: Modifier, value: @Composable () -> Unit) {
-    MatteCard(modifier) { Note(title); Gap(); value(); Note(detail.ifBlank { "暂无记录" }) }
-}
-@Composable private fun Track(percent: Float, color: Color) {
-    Box(Modifier.fillMaxWidth().height(5.dp).background(LocalEarStatsColors.current.barTrack, CircleShape)) {
-        Spacer(Modifier.fillMaxWidth((percent / 100f).coerceIn(0f, 1f)).fillMaxHeight().background(color, CircleShape))
+@Composable
+private fun Record(
+    title: String,
+    detail: String,
+    icon: ImageVector,
+    accent: Color,
+    modifier: Modifier,
+    value: @Composable () -> Unit
+) {
+    MatteCard(modifier, cornerRadius = 20.dp, contentPadding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, null, Modifier.size(16.dp), tint = accent)
+            Note(title)
+        }
+        Gap()
+        value()
+        Spacer(Modifier.height(5.dp))
+        Note(detail.ifBlank { "暂无记录" })
     }
 }
+
 private fun percent(value: Float) = String.format(Locale.ROOT, "%.1f%%", value)
 
 @Composable private fun DeviceRanking(ranks: List<DeviceUsageRank>, open: (String) -> Unit) {
     val recordSource = LocalRecordTapSource.current
+    val isLight = LocalEarStatsColors.current == EarStatsLightColors
     MatteCard(Modifier.fillMaxWidth()) {
         SectionTitle("耳机使用情况", "按本周期时长排序")
         if (ranks.isEmpty()) { Gap(); Note("本周期暂无设备记录") }
         ranks.forEachIndexed { i, rank ->
-            var rowBounds by remember { mutableStateOf<Rect?>(null) }
+            val device = rank.device
+            val accent = DeviceAccentPalette.resolve(device.deviceId, device.accentColorHex, isLight)
+            var rowBounds by remember(device.deviceId) { mutableStateOf<Rect?>(null) }
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -141,11 +209,17 @@ private fun percent(value: Float) = String.format(Locale.ROOT, "%.1f%%", value)
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Note("${i + 1}"); DeviceIcon(rank.device.iconKey, Modifier.size(36.dp))
+                Note("${i + 1}")
+                DeviceVisual(device.iconKey, device.customPhotoPath, accent, size = 42.dp, framed = false)
                 Column(Modifier.weight(1f)) {
-                    Text(rank.device.displayName, fontWeight = FontWeight.SemiBold)
-                    Row(verticalAlignment = Alignment.CenterVertically) { DurationText(rank.durationMs, 20.sp, 11.sp); Spacer(Modifier.weight(1f)); Note(percent(rank.sharePercent)) }
-                    Track(rank.sharePercent, LocalEarStatsColors.current.wearAccent)
+                    Text(device.displayName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        DurationText(rank.durationMs, 20.sp, 11.sp)
+                        Spacer(Modifier.weight(1f))
+                        Note(percent(rank.sharePercent))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    AccentProgressBar(rank.sharePercent / 100f, accent)
                 }
             }
         }
@@ -164,7 +238,7 @@ private fun percent(value: Float) = String.format(Locale.ROOT, "%.1f%%", value)
                 Note("${track.playCount} 次 · ${shortDuration(track.totalDurationMs)}")
             }
             Spacer(Modifier.height(5.dp))
-            Track(100f * track.playCount / totalPlays.coerceAtLeast(1), accent)
+            AccentProgressBar(track.playCount.toFloat() / totalPlays.coerceAtLeast(1), accent)
         }
         if (artists.isNotEmpty()) {
             Gap(); HorizontalDivider(color = LocalEarStatsColors.current.borderHairline); Gap()
@@ -180,26 +254,60 @@ private fun percent(value: Float) = String.format(Locale.ROOT, "%.1f%%", value)
     MatteCard(Modifier.fillMaxWidth()) {
         Heading("音量趋势"); Gap(); Note("平均音量"); Big(if (s.validVolumeMs > 0) "${s.avgVolumeDb.roundToInt()} dB(A)" else "— dB(A)")
         Gap(); InnerWellCard(Modifier.fillMaxWidth()) { VolumeTrendLineChart(s.volumeTrend, accent) }; Gap(); Note("轻点数据点查看平均音量 · 估算声压级")
-        Gap(); Track(s.safeVolumePercent, LocalEarStatsColors.current.safeGreen); Gap()
+        Gap(); AccentProgressBar(s.safeVolumePercent / 100f, LocalEarStatsColors.current.safeGreen); Gap()
         Note(if (s.validVolumeMs > 0) "<85 dB(A) 共 ${shortDuration(s.safeVolumeMs)}，占有效音量时长的 ${percent(s.safeVolumePercent)}" else "暂无有效音量记录")
     }
 }
 
-@Composable private fun HoursSection(s: PeriodStats, accent: Color) {
+@Composable
+private fun HoursSection(s: PeriodStats, accent: Color) {
     val hasData = s.hourlyBuckets.any { it.durationMs > 0 }
+    val resetKey = Triple(s.metricMode, s.period, s.periodLabel)
+    var selectedHour by remember(resetKey, hasData) { mutableIntStateOf(-1) }
     val verb = if (s.metricMode == MetricMode.MUSIC) "听" else "戴"
     MatteCard(Modifier.fillMaxWidth()) {
-        SectionTitle("聆听时段", s.peakWeekdayLabel.takeIf { it.isNotBlank() }?.let { "$it${verb}得最多" }.orEmpty()); Gap()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            HourlyRadialClockChart(s.hourlyBuckets, s.peakHour, accent, Modifier.weight(1f))
-            Column(Modifier.weight(1f)) {
+        SectionTitle("使用时段", if (hasData && s.peakWeekdayLabel.isNotBlank()) "${s.peakWeekdayLabel}${verb}得最多" else "")
+        Gap()
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            PolarHourClockChart(
+                buckets = s.hourlyBuckets,
+                peakHour = s.peakHour,
+                accentColor = accent,
+                selectedHour = selectedHour,
+                onSelectHour = { selectedHour = it },
+                size = 148.dp
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (hasData) {
-                    Note("高峰时段"); Big("${s.peakHour} 点"); Note("${s.peakPeriodLabel} ${verb}得最多")
+                    val hour = selectedHour.takeIf { it >= 0 } ?: s.peakHour
+                    val duration = s.hourlyBuckets.firstOrNull { it.hour == hour }?.durationMs ?: 0L
+                    Note(if (selectedHour >= 0) "已选时段" else "高峰时段")
+                    Text(
+                        String.format(Locale.ROOT, "%02d:00–%02d:00", hour, (hour + 1) % 24),
+                        style = TextStyle(fontFeatureSettings = "tnum", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    )
+                    Text("累计 ${formatCompactDuration(duration)}", fontSize = 13.sp, color = accent)
+                    val share = (duration * 100.0 / s.totalDurationMs.coerceAtLeast(1)).roundToInt()
+                    Note("占本周期 $share%")
                     val evening = s.hourlyBuckets.filter { it.hour in 18..23 }.sumOf { it.durationMs }
-                    Gap(); Badge("晚上占 ${(evening * 100.0 / s.totalDurationMs.coerceAtLeast(1)).roundToInt()}%")
+                    Badge("晚上占 ${(evening * 100.0 / s.totalDurationMs.coerceAtLeast(1)).roundToInt()}%")
                 } else Note("本周期暂无记录")
             }
         }
-        Gap(); WeekdayDistributionStrip(s.weekdayBuckets, accent)
+        if (hasData) {
+            if (selectedHour >= 0) {
+                Text("返回高峰时段", Modifier.clickable { selectedHour = -1 }.padding(vertical = 8.dp), color = accent, fontSize = 12.sp)
+            } else {
+                Text("轻点表盘查看各时段时长", Modifier.padding(vertical = 8.dp), color = LocalEarStatsColors.current.textSecondary, fontSize = 12.sp)
+            }
+        }
+        Gap()
+        HorizontalDivider(color = LocalEarStatsColors.current.borderHairline)
+        Gap()
+        WeekdayBubbleTrack(s.weekdayBuckets, accent, selectionResetKey = resetKey)
     }
 }

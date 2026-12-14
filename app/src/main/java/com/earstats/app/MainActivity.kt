@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -45,14 +44,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -63,7 +59,10 @@ import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.earstats.app.data.DevicePeriodDetailStats
+import com.earstats.app.data.MetricMode
 import com.earstats.app.ui.MainViewModel
+import com.earstats.app.ui.components.AmbientObsidianBackdrop
+import com.earstats.app.ui.components.DeviceAccentPalette
 import com.earstats.app.ui.components.CircularRevealShape
 import com.earstats.app.ui.components.EarStatsLiquidBottomBar
 import com.earstats.app.ui.components.LocalGlassBackdrop
@@ -81,8 +80,6 @@ import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.pow
-
-private enum class SecondaryRoute { NONE, DEVICE_DETAIL, SETTINGS }
 
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<MainViewModel>()
@@ -108,7 +105,6 @@ class MainActivity : ComponentActivity() {
         fromSettings = intent.getBooleanExtra("from_system_settings", false)
         setContent {
             val uiState by vm.uiState.collectAsStateWithLifecycle()
-            var showSettingsPage by rememberSaveable { mutableStateOf(false) }
             EarStatsTheme(uiState.settings.themeMode) {
                 val colors = LocalEarStatsColors.current
                 val isLight = colors == EarStatsLightColors
@@ -124,7 +120,6 @@ class MainActivity : ComponentActivity() {
                 // Source-rect stack ensuring strict "从哪来，回哪去" circular reveal symmetry:
                 // opening locks the clicked card/button center; back gestures & back buttons NEVER overwrite it.
                 var pendingSource by remember { mutableStateOf<TapSourceBounds?>(null) }
-                var settingsSource by remember { mutableStateOf<TapSourceBounds?>(null) }
                 var detailSource by remember { mutableStateOf<TapSourceBounds?>(null) }
                 var onboardingExitCenter by remember { mutableStateOf<Offset?>(null) }
 
@@ -150,13 +145,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val onboardingP = onboardingVisibility.value.coerceIn(0f, 1f)
 
-                val targetRoute = when {
-                    needsOnboarding -> SecondaryRoute.NONE
-                    showSettingsPage -> SecondaryRoute.SETTINGS
-                    uiState.selectedDeviceId != null -> SecondaryRoute.DEVICE_DETAIL
-                    else -> SecondaryRoute.NONE
-                }
-                var renderedRoute by remember { mutableStateOf(SecondaryRoute.NONE) }
+                val showDeviceDetail = !needsOnboarding && uiState.selectedDeviceId != null
                 var cachedDetail by remember { mutableStateOf<DevicePeriodDetailStats?>(null) }
                 val activeDeviceDetail = uiState.devicePeriodDetailStats?.takeIf {
                     it.device.deviceId == uiState.selectedDeviceId
@@ -168,16 +157,20 @@ class MainActivity : ComponentActivity() {
                     cachedDetail = null
                 }
 
+                val displayedDetail = if (uiState.selectedDeviceId != null) activeDeviceDetail else cachedDetail
+                var devicesAmbientTint by remember(colors.musicAccent) { mutableStateOf(colors.musicAccent) }
+                val ambientTint = when (uiState.selectedTab) {
+                    0 -> if (uiState.activeState.isConnected) colors.safeGreen else colors.dockAccent
+                    1 -> if (uiState.metricMode == MetricMode.WEAR) colors.dockAccent else colors.musicAccent
+                    2 -> devicesAmbientTint
+                    else -> colors.musicAccent
+                }
+
                 val overlayProgress = remember { Animatable(0f) }
-                LaunchedEffect(targetRoute) {
+                LaunchedEffect(showDeviceDetail) {
                     val speedSq = animSpeed * animSpeed
-                    if (targetRoute != SecondaryRoute.NONE) {
-                        when (targetRoute) {
-                            SecondaryRoute.SETTINGS -> settingsSource = pendingSource
-                            SecondaryRoute.DEVICE_DETAIL -> detailSource = pendingSource
-                            SecondaryRoute.NONE -> Unit
-                        }
-                        renderedRoute = targetRoute
+                    if (showDeviceDetail) {
+                        detailSource = pendingSource
                         overlayProgress.animateTo(
                             targetValue = 1f,
                             animationSpec = spring(
@@ -193,26 +186,18 @@ class MainActivity : ComponentActivity() {
                                 stiffness = 175f * speedSq
                             )
                         )
-                        renderedRoute = SecondaryRoute.NONE
+                        detailSource = null
                     }
                 }
 
                 val p = overlayProgress.value.coerceIn(0f, 1f)
-                val activeSource = when (renderedRoute) {
-                    SecondaryRoute.SETTINGS -> settingsSource
-                    SecondaryRoute.DEVICE_DETAIL -> detailSource
-                    SecondaryRoute.NONE -> null
-                }
-
                 val mainBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val mainCardBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val secondaryCardBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val onboardingBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
-                val openSettings = { showSettingsPage = true }
 
-                BackHandler(enabled = !needsOnboarding && showSettingsPage) { showSettingsPage = false }
-                BackHandler(enabled = !needsOnboarding && !showSettingsPage && uiState.selectedDeviceId != null) { vm.closeDeviceDetail() }
-                BackHandler(enabled = !needsOnboarding && fromSettings && !showSettingsPage && uiState.selectedDeviceId == null) { finish() }
+                BackHandler(enabled = showDeviceDetail) { vm.closeDeviceDetail() }
+                BackHandler(enabled = !needsOnboarding && fromSettings && uiState.selectedDeviceId == null) { finish() }
 
                 CompositionLocalProvider(LocalRecordTapSource provides recordTapSource) {
                     Box(
@@ -224,7 +209,7 @@ class MainActivity : ComponentActivity() {
                         val rootW = rootSize.width.coerceAtLeast(1).toFloat()
                         val rootH = rootSize.height.coerceAtLeast(1).toFloat()
 
-                        // Primary layer: 3 tabs + Liquid Glass Bottom Bar (smooth uniform recede + subtle blur)
+                        // Primary layer: 4 tabs + Liquid Glass Bottom Bar (smooth uniform recede + subtle blur)
                         val bgFactor = maxOf(p, onboardingP)
                         val mainBlurDp = (bgFactor.pow(1.25f) * 14f).dp
                         Box(
@@ -238,9 +223,10 @@ class MainActivity : ComponentActivity() {
                                 .then(if (bgFactor > 0.01f) Modifier.blur(mainBlurDp) else Modifier)
                         ) {
                             Box(Modifier.fillMaxSize().layerBackdrop(mainBackdrop)) {
-                                DraftingGridBackground(
+                                AmbientObsidianBackdrop(
                                     background = colors.background,
                                     isLight = isLight,
+                                    ambientTint = ambientTint,
                                     modifier = Modifier.fillMaxSize().layerBackdrop(mainCardBackdrop)
                                 )
                                 CompositionLocalProvider(LocalGlassBackdrop provides mainCardBackdrop) {
@@ -274,13 +260,29 @@ class MainActivity : ComponentActivity() {
                                         label = "earstats_tab_transition"
                                     ) { tab ->
                                         when (tab) {
-                                            0 -> TodayScreen(uiState, openSettings, vm::openDeviceDetail, ::shareReport, page, permissionVersion, onSelectMood = vm::selectMood)
-                                            1 -> StatsScreen(uiState, openSettings, vm::setMetricMode, vm::setPeriod, vm::shiftPeriodOffset, vm::openDeviceDetail, page)
-                                            else -> DevicesScreen(
+                                            0 -> TodayScreen(
+                                                uiState, vm::openDeviceDetail, ::shareReport, page,
+                                                permissionVersion, onSelectMood = vm::selectMood
+                                            )
+                                            1 -> StatsScreen(
+                                                uiState, vm::setMetricMode, vm::setPeriod,
+                                                vm::shiftPeriodOffset, vm::openDeviceDetail, page
+                                            )
+                                            2 -> DevicesScreen(
                                                 uiState = uiState,
-                                                onOpenSettings = openSettings,
                                                 onOpenDevice = vm::openDeviceDetail,
                                                 onMetricModeChange = vm::setDevicesMetricMode,
+                                                onActiveAccentChanged = { devicesAmbientTint = it },
+                                                modifier = page
+                                            )
+                                            3 -> SettingsSheet(
+                                                settings = uiState.settings,
+                                                vm = vm,
+                                                onDismiss = null,
+                                                onRequestPermissions = ::requestPermissionsFromSheet,
+                                                onBatterySettings = ::openBatterySettings,
+                                                onNotificationListenerSettings = ::openNotificationListenerSettings,
+                                                permissionVersion = permissionVersion,
                                                 modifier = page
                                             )
                                         }
@@ -294,14 +296,14 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .navigationBarsPadding()
-                                    .padding(horizontal = 32.dp, vertical = 14.dp)
+                                    .padding(horizontal = 20.dp, vertical = 14.dp)
                             )
                         }
 
                         // Secondary layer: Circular Diameter Reveal from tapped card center + progressive blur!
                         // Zero aspect-ratio squishing, silky symmetrical expand & contract ("从哪来，回哪去").
-                        if (renderedRoute != SecondaryRoute.NONE && p > 0.004f) {
-                            val center = activeSource?.rect?.center ?: Offset(rootW / 2f, rootH / 2f)
+                        if (p > 0.004f) {
+                            val center = detailSource?.rect?.center ?: Offset(rootW / 2f, rootH / 2f)
                             val maxR = CircularRevealShape.maxRadius(center, rootW, rootH)
                             val revealRadius = lerp(0f, maxR, p)
                             val secondaryBlurDp = ((1f - p).pow(1.35f) * 22f).dp
@@ -325,38 +327,28 @@ class MainActivity : ComponentActivity() {
                                     }
                                     .then(if (p < 0.99f) Modifier.blur(secondaryBlurDp) else Modifier)
                             ) {
-                                DraftingGridBackground(
+                                AmbientObsidianBackdrop(
                                     background = colors.background,
                                     isLight = isLight,
+                                    ambientTint = displayedDetail?.device?.let {
+                                        DeviceAccentPalette.resolve(it.deviceId, it.accentColorHex, isLight)
+                                    } ?: ambientTint,
                                     modifier = Modifier.fillMaxSize().layerBackdrop(secondaryCardBackdrop)
                                 )
                                 CompositionLocalProvider(LocalGlassBackdrop provides secondaryCardBackdrop) {
-                                    when (renderedRoute) {
-                                        SecondaryRoute.DEVICE_DETAIL -> DeviceDetailScreen(
-                                            stats = if (uiState.selectedDeviceId != null) activeDeviceDetail else cachedDetail,
-                                            onBack = { vm.closeDeviceDetail() },
-                                            onPeriodChange = vm::setDeviceDetailPeriod,
-                                            onShiftPeriod = vm::shiftDeviceDetailOffset,
-                                            onMetricModeChange = vm::setDeviceDetailMetricMode,
-                                            onShareDevice = ::shareDeviceReport,
-                                            onUpdateDeviceProfile = { id, name, icon, type, hex, photo, onResult ->
-                                                vm.updateDeviceProfile(id, name, icon, type, hex, photo, onResult)
-                                            },
-                                            modifier = Modifier.safeDrawingPadding(),
-                                            animationSpeed = animSpeed
-                                        )
-                                        SecondaryRoute.SETTINGS -> SettingsSheet(
-                                            settings = uiState.settings,
-                                            vm = vm,
-                                            onDismiss = { showSettingsPage = false },
-                                            onRequestPermissions = ::requestPermissionsFromSheet,
-                                            onBatterySettings = ::openBatterySettings,
-                                            onNotificationListenerSettings = ::openNotificationListenerSettings,
-                                            permissionVersion = permissionVersion,
-                                            modifier = Modifier.safeDrawingPadding()
-                                        )
-                                        SecondaryRoute.NONE -> Unit
-                                    }
+                                    DeviceDetailScreen(
+                                        stats = displayedDetail,
+                                        onBack = { vm.closeDeviceDetail() },
+                                        onPeriodChange = vm::setDeviceDetailPeriod,
+                                        onShiftPeriod = vm::shiftDeviceDetailOffset,
+                                        onMetricModeChange = vm::setDeviceDetailMetricMode,
+                                        onShareDevice = ::shareDeviceReport,
+                                        onUpdateDeviceProfile = { id, name, icon, type, hex, photo, onResult ->
+                                            vm.updateDeviceProfile(id, name, icon, type, hex, photo, onResult)
+                                        },
+                                        modifier = Modifier.safeDrawingPadding(),
+                                        animationSpeed = animSpeed
+                                    )
                                 }
                             }
                         }
@@ -383,9 +375,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                     .then(if (onboardingP < 0.99f) Modifier.blur(obBlurDp) else Modifier)
                             ) {
-                                DraftingGridBackground(
+                                AmbientObsidianBackdrop(
                                     background = colors.background,
                                     isLight = isLight,
+                                    ambientTint = ambientTint,
                                     modifier = Modifier.fillMaxSize().layerBackdrop(onboardingBackdrop)
                                 )
                                 CompositionLocalProvider(LocalGlassBackdrop provides onboardingBackdrop) {
@@ -466,41 +459,4 @@ class MainActivity : ComponentActivity() {
     private fun message(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
-}
-
-@Composable
-private fun DraftingGridBackground(
-    background: Color,
-    isLight: Boolean,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier.drawBehind {
-            drawRect(background)
-            val step = 28.dp.toPx()
-            val lineColor = if (isLight) Color.Black.copy(alpha = 0.048f) else Color.White.copy(alpha = 0.042f)
-            val dotColor = if (isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.085f)
-            val stroke = 0.75.dp.toPx()
-            var x = 0f
-            while (x <= size.width) {
-                drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = stroke)
-                x += step
-            }
-            var y = 0f
-            while (y <= size.height) {
-                drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke)
-                y += step
-            }
-            val dotRadius = 1.1.dp.toPx()
-            var gx = 0f
-            while (gx <= size.width) {
-                var gy = 0f
-                while (gy <= size.height) {
-                    drawCircle(dotColor, radius = dotRadius, center = Offset(gx, gy))
-                    gy += step * 2f
-                }
-                gx += step * 2f
-            }
-        }
-    )
 }

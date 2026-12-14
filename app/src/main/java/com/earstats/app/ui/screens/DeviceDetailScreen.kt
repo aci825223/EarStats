@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -38,15 +37,19 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AvTimer
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,6 +77,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -98,9 +103,9 @@ import com.earstats.app.ui.components.DeviceIcon
 import com.earstats.app.ui.components.DevicePhotoStore
 import com.earstats.app.ui.components.DeviceVisual
 import com.earstats.app.ui.components.DurationText
-import com.earstats.app.ui.components.FlatSegmentedControl
 import com.earstats.app.ui.components.LiquidGlassPillButton
 import com.earstats.app.ui.components.MatteCard
+import com.earstats.app.ui.components.ObsidianSegmentedControl
 import com.earstats.app.ui.components.PolarHourClockChart
 import com.earstats.app.ui.components.WeekdayBubbleTrack
 import com.earstats.app.ui.components.displayLabel
@@ -117,6 +122,12 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
+/**
+ * EarStats 2.0 Editorial Device Detail Screen:
+ * Pure OLED canvas, whisper-clean top bar (< · 佩戴/听歌 · ...), glowing hardware hero card,
+ * crisp pure-white sliding pill period switcher (100% unlocked), borderless luminous dual-curve chart,
+ * 2x2 sculptural metric tiles, polar clock + weekday bubble constellation, plus EarStats practical exclusives.
+ */
 @Composable
 fun DeviceDetailScreen(
     stats: DevicePeriodDetailStats?,
@@ -146,7 +157,8 @@ fun DeviceDetailScreen(
     }
 
     var editing by rememberSaveable(d?.deviceId) { mutableStateOf(false) }
-    var editButtonBounds by remember { mutableStateOf<Rect?>(null) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var menuButtonBounds by remember { mutableStateOf<Rect?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val editProgress = remember { Animatable(0f) }
 
@@ -175,7 +187,7 @@ fun DeviceDetailScreen(
                 .then(if (ep > 0.01f) Modifier.blur((ep * 14f).dp) else Modifier)
                 .padding(horizontal = 18.dp)
         ) {
-            // Top Floating Navigation Bar
+            // Minimalist Floating Top Bar matching the video (< · 佩戴/听歌 · ...)
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -199,21 +211,39 @@ fun DeviceDetailScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 if (d != null) {
-                    CircularIconButton(
-                        icon = Icons.Outlined.Share,
-                        contentDescription = "分享设备报告",
-                        onClick = { onShareDevice(d.deviceId) },
-                        recordSource = false
-                    )
+                    Box(
+                        Modifier.onGloballyPositioned { menuButtonBounds = it.boundsInRoot() }
+                    ) {
+                        CircularIconButton(
+                            icon = Icons.Rounded.MoreHoriz,
+                            contentDescription = "更多操作",
+                            onClick = { menuExpanded = true },
+                            recordSource = false
+                        )
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            containerColor = if (isLight) Color.White else Color(0xFF17171F)
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("自定义档案（实拍图 / 配色）", color = c.textPrimary) },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = accentColor) },
+                                onClick = {
+                                    menuExpanded = false
+                                    editing = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("分享设备聆听报告", color = c.textPrimary) },
+                                leadingIcon = { Icon(Icons.Outlined.Share, null, tint = c.textSecondary) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onShareDevice(d.deviceId)
+                                }
+                            )
+                        }
+                    }
                 }
-                LiquidGlassPillButton(
-                    text = "编辑",
-                    onClick = { editing = true },
-                    enabled = d != null,
-                    accent = true,
-                    recordSource = false,
-                    onBoundsMeasured = { editButtonBounds = it }
-                )
             }
 
             if (stats == null) {
@@ -229,18 +259,19 @@ fun DeviceDetailScreen(
             val lifetimeShare = if (isWear) stats.shareOfAllWearPercent else stats.shareOfAllMusicPercent
 
             LazyColumn(
-                contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. Glowing Hero Device Summary Card
+                // 1. Aurora Hero Hardware Card + Span Line
                 item(key = "hero") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         DeviceHeroSummaryCard(
                             stats = stats,
                             lifetimePrimaryMs = lifetimePrimary,
                             lifetimeSecondaryMs = lifetimeSecondary,
                             lifetimeSharePercent = lifetimeShare,
-                            accentColor = accentColor
+                            accentColor = accentColor,
+                            onEditClick = { editing = true }
                         )
                         if (stats.spanDays > 0 && stats.firstUsedDateLabel.isNotBlank()) {
                             Text(
@@ -253,10 +284,10 @@ fun DeviceDetailScreen(
                     }
                 }
 
-                // 2. Period Switcher (周 / 月 / 年 / 总计 — 100% Unlocked!) + Date Stepper
+                // 2. High-Contrast White-Pill Period Switcher (周 / 月 / 年 / 总计) + Date Stepper
                 item(key = "period_controls") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FlatSegmentedControl(
+                        ObsidianSegmentedControl(
                             options = listOf("周", "月", "年", "总计"),
                             selectedIndex = stats.period.ordinal,
                             onSelect = { onPeriodChange(StatsPeriod.entries[it]) }
@@ -288,9 +319,13 @@ fun DeviceDetailScreen(
                     }
                 }
 
-                // 3. Dual-Curve Usage Duration Trend Chart ("使用时长")
+                // 3. Borderless Cinema Dual-Curve Trend Section ("使用时长" — directly on OLED canvas!)
                 item(key = "trend_chart") {
-                    MatteCard(Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp, vertical = 2.dp)
+                    ) {
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -326,7 +361,7 @@ fun DeviceDetailScreen(
                         Spacer(Modifier.height(6.dp))
                         DurationText(
                             durationMs = stats.periodDurationMs,
-                            numberSize = 30.sp,
+                            numberSize = 32.sp,
                             unitSize = 14.sp,
                             color = c.textPrimary,
                             mutedUnitColor = c.textSecondary
@@ -341,7 +376,7 @@ fun DeviceDetailScreen(
                     }
                 }
 
-                // 4. 2x2 Core Metrics Grid (exact match to video!)
+                // 4. 2x2 Sculptural Core Metric Tiles
                 item(key = "core_metrics_grid") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -387,9 +422,9 @@ fun DeviceDetailScreen(
                     }
                 }
 
-                // 5. Usage Time Distribution Card ("使用时段" — Polar Clock + Bars + Weekday Bubbles!)
+                // 5. Usage Time Distribution Card ("使用时段" — Polar Clock + Bars + Weekday Bubbles)
                 item(key = "usage_time_dist") {
-                    MatteCard(Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                    MatteCard(Modifier.fillMaxWidth(), cornerRadius = 24.dp, contentPadding = 18.dp) {
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -459,22 +494,11 @@ fun DeviceDetailScreen(
                                     }
                                 }
 
-                                // Time-of-day peak bar (e.g. 下午 38%)
                                 stats.peakTimeOfDay?.let { tod ->
-                                    ShareProgressRow(
-                                        label = tod.label,
-                                        percent = tod.sharePercent,
-                                        accentColor = accentColor
-                                    )
+                                    ShareProgressRow(tod.label, tod.sharePercent, accentColor)
                                 }
-
-                                // Weekday peak bar (e.g. 周五 25%)
                                 if (stats.peakWeekdayLabel.isNotBlank()) {
-                                    ShareProgressRow(
-                                        label = stats.peakWeekdayLabel,
-                                        percent = stats.peakWeekdaySharePercent,
-                                        accentColor = accentColor
-                                    )
+                                    ShareProgressRow(stats.peakWeekdayLabel, stats.peakWeekdaySharePercent, accentColor)
                                 }
                             }
                         }
@@ -483,7 +507,6 @@ fun DeviceDetailScreen(
                         HorizontalDivider(color = c.borderHairline.copy(alpha = 0.65f))
                         Spacer(Modifier.height(10.dp))
 
-                        // Weekday proportional bubble strip (日 一 二 三 四 五 六)
                         WeekdayBubbleTrack(
                             buckets = stats.weekdayBuckets,
                             accentColor = accentColor,
@@ -492,7 +515,7 @@ fun DeviceDetailScreen(
                     }
                 }
 
-                // 6. 2x2 Records & Streaks Grid (exact match to video!)
+                // 6. 2x2 Records & Streaks Tiles
                 item(key = "records_grid") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -534,15 +557,15 @@ fun DeviceDetailScreen(
                     }
                 }
 
-                // 7. EarStats Practical Upgrade: Hearing Safety & Acoustic Health Card
+                // 7. Volume Safety Reference (Honest system-volume estimation)
                 item(key = "hearing_safety") {
                     HearingHealthCard(stats = stats)
                 }
 
-                // 8. EarStats Practical Upgrade: Music DNA (Top Tracks + Top Apps)
+                // 8. Device Music DNA (Top Tracks & Top Apps)
                 if (stats.topTracks.isNotEmpty() || stats.topApps.isNotEmpty()) {
                     item(key = "music_dna") {
-                        MatteCard(Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                        MatteCard(Modifier.fillMaxWidth(), cornerRadius = 24.dp, contentPadding = 18.dp) {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -622,18 +645,18 @@ fun DeviceDetailScreen(
                     }
                 }
 
-                // 9. Recent Sessions in this period
+                // 9. Recent Sessions
                 if (stats.recentSessions.isNotEmpty()) {
                     item(key = "recent_header") {
                         Text(
                             "本期使用记录",
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 4.dp, start = 2.dp)
                         )
                     }
                     items(stats.recentSessions.take(15), key = { it.id }) { s ->
-                        MatteCard(Modifier.fillMaxWidth(), cornerRadius = 18.dp) {
+                        MatteCard(Modifier.fillMaxWidth(), cornerRadius = 18.dp, contentPadding = 14.dp) {
                             Row(
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -661,13 +684,12 @@ fun DeviceDetailScreen(
             }
         }
 
-        // Circular-Reveal Liquid Glass Device Profile Editor (Name, Photo, Accent Color, Icon, Type)
         if ((editing || ep > 0.005f) && d != null) {
             DeviceProfileEditOverlay(
                 device = d,
                 isEditing = editing,
                 progress = ep,
-                editButtonBounds = editButtonBounds,
+                editButtonBounds = menuButtonBounds,
                 containerSize = containerSize,
                 onDismiss = { editing = false },
                 onSave = { name, icon, type, colorHex, photoPath, onResult ->
@@ -689,8 +711,8 @@ private fun CompactMetricToggle(
     Row(
         Modifier
             .clip(CircleShape)
-            .background(if (isLight) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.075f))
-            .border(0.75.dp, c.borderHairline, CircleShape)
+            .background(if (isLight) Color.Black.copy(alpha = 0.055f) else Color(0xFF14141B))
+            .border(0.75.dp, if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f), CircleShape)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -701,7 +723,7 @@ private fun CompactMetricToggle(
                     .clip(CircleShape)
                     .background(if (selected) accentColor.copy(alpha = if (isLight) 0.18f else 0.28f) else Color.Transparent)
                     .clickable { onSelect(m) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 13.dp, vertical = 6.dp)
             ) {
                 Text(
                     label,
@@ -720,12 +742,13 @@ private fun DeviceHeroSummaryCard(
     lifetimePrimaryMs: Long,
     lifetimeSecondaryMs: Long,
     lifetimeSharePercent: Float,
-    accentColor: Color
+    accentColor: Color,
+    onEditClick: () -> Unit
 ) {
     val c = LocalEarStatsColors.current
     val isLight = c == EarStatsLightColors
-    val shape = RoundedCornerShape(24.dp)
-    val baseBg = if (isLight) Color.White else Color(0xFF101015)
+    val shape = RoundedCornerShape(26.dp)
+    val baseBg = if (isLight) Color.White else Color(0xFF0E0E13)
 
     Box(
         Modifier
@@ -733,31 +756,39 @@ private fun DeviceHeroSummaryCard(
             .clip(shape)
             .background(baseBg)
             .drawBehind {
+                // Bottom-right silky aurora wash matching the video's detail hero card
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.50f to Color.Transparent,
+                        1.0f to accentColor.copy(alpha = if (isLight) 0.18f else 0.34f)
+                    )
+                )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             accentColor.copy(alpha = if (isLight) 0.22f else 0.42f),
-                            accentColor.copy(alpha = if (isLight) 0.06f else 0.12f),
+                            accentColor.copy(alpha = if (isLight) 0.05f else 0.10f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.84f, size.height * 0.92f),
+                        center = Offset(size.width * 0.82f, size.height * 0.94f),
                         radius = size.width * 0.72f
                     ),
                     radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.84f, size.height * 0.92f)
+                    center = Offset(size.width * 0.82f, size.height * 0.94f)
                 )
             }
             .border(
-                1.dp,
-                Brush.linearGradient(
+                0.9.dp,
+                Brush.verticalGradient(
                     colors = listOf(
-                        if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.13f),
-                        accentColor.copy(alpha = if (isLight) 0.36f else 0.48f)
+                        if (isLight) Color.Black.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.13f),
+                        accentColor.copy(alpha = if (isLight) 0.32f else 0.46f)
                     )
                 ),
                 shape
             )
-            .padding(18.dp)
+            .padding(20.dp)
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -772,8 +803,8 @@ private fun DeviceHeroSummaryCard(
                     Icon(
                         Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(16.dp)
+                        tint = c.textSecondary,
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         stats.device.displayName,
@@ -788,7 +819,7 @@ private fun DeviceHeroSummaryCard(
                     numberSize = 34.sp,
                     unitSize = 14.sp,
                     color = c.textPrimary,
-                    mutedUnitColor = c.textPrimary.copy(alpha = 0.74f)
+                    mutedUnitColor = c.textPrimary.copy(alpha = 0.76f)
                 )
                 Text(
                     formatRecentTimestamp(stats.lastUsedAt),
@@ -812,7 +843,7 @@ private fun DeviceHeroSummaryCard(
                     Box(
                         Modifier
                             .clip(CircleShape)
-                            .background(accentColor.copy(alpha = if (isLight) 0.14f else 0.20f))
+                            .background(accentColor.copy(alpha = if (isLight) 0.14f else 0.22f))
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
@@ -825,12 +856,15 @@ private fun DeviceHeroSummaryCard(
                 }
             }
 
+            // Tapping the floating hardware render opens the custom photo/color profile editor!
             DeviceVisual(
                 iconKey = stats.device.iconKey,
                 photoPath = stats.device.customPhotoPath,
                 accentColor = accentColor,
                 size = 86.dp,
-                cornerRadius = 22.dp
+                cornerRadius = 22.dp,
+                framed = false,
+                modifier = Modifier.clickable(onClick = onEditClick)
             )
         }
     }
@@ -845,7 +879,7 @@ private fun PeriodMetricTile(
     valueContent: @Composable () -> Unit
 ) {
     val c = LocalEarStatsColors.current
-    MatteCard(modifier = modifier, cornerRadius = 20.dp) {
+    MatteCard(modifier = modifier, cornerRadius = 20.dp, contentPadding = 16.dp) {
         valueContent()
         Spacer(Modifier.height(10.dp))
         Row(
@@ -908,7 +942,7 @@ private fun HearingHealthCard(stats: DevicePeriodDetailStats) {
         else -> "估算偏高" to Color(0xFFFB7185)
     }
 
-    MatteCard(Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+    MatteCard(Modifier.fillMaxWidth(), cornerRadius = 24.dp, contentPadding = 18.dp) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1017,7 +1051,6 @@ private fun DeviceProfileEditOverlay(
                     DevicePhotoStore.importFromUri(context, device.deviceId, uri)
                 }
                 if (seq != importSeq || !editorOpen) {
-                    // Stale import after cancel or newer selection: discard immediately on IO
                     if (saved != null) DevicePhotoStore.deletePhotoAsync(saved)
                     return@launch
                 }
@@ -1034,7 +1067,7 @@ private fun DeviceProfileEditOverlay(
 
     val rootW = containerSize.width.coerceAtLeast(1).toFloat()
     val rootH = containerSize.height.coerceAtLeast(1).toFloat()
-    val center = editButtonBounds?.center ?: Offset(rootW * 0.85f, rootH * 0.08f)
+    val center = editButtonBounds?.center ?: Offset(rootW * 0.88f, rootH * 0.08f)
     val maxR = CircularRevealShape.maxRadius(center, rootW, rootH)
     val revealR = lerp(0f, maxR, progress)
     val modalBlurDp = ((1f - progress).pow(1.35f) * 20f).dp
@@ -1057,7 +1090,7 @@ private fun DeviceProfileEditOverlay(
                 alpha = (progress * 1.4f).coerceIn(0f, 1f)
             }
             .then(if (progress < 0.99f) Modifier.blur(modalBlurDp) else Modifier)
-            .background(Color.Black.copy(alpha = 0.38f * progress))
+            .background(Color.Black.copy(alpha = 0.52f * progress))
             .clickable(interactionSource = null, indication = null) {
                 if (!isSaving) cancelEdit()
             }
@@ -1068,7 +1101,8 @@ private fun DeviceProfileEditOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(interactionSource = null, indication = null) {},
-            cornerRadius = 26.dp
+            cornerRadius = 26.dp,
+            ambientGlow = previewAccent
         ) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -1076,7 +1110,6 @@ private fun DeviceProfileEditOverlay(
             ) {
                 Text("自定义设备档案", fontSize = 20.sp, fontWeight = FontWeight.Bold)
 
-                // Live Preview + Photo Picker Row
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1086,8 +1119,9 @@ private fun DeviceProfileEditOverlay(
                         iconKey = icon,
                         photoPath = photoPath,
                         accentColor = previewAccent,
-                        size = 72.dp,
-                        cornerRadius = 20.dp
+                        size = 76.dp,
+                        cornerRadius = 20.dp,
+                        framed = false
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1136,7 +1170,6 @@ private fun DeviceProfileEditOverlay(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // Signature Accent Color Swatches
                 Text("专属辉光配色", color = c.textSecondary, fontSize = 13.sp)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
@@ -1147,7 +1180,7 @@ private fun DeviceProfileEditOverlay(
                     Box(
                         Modifier
                             .clip(CircleShape)
-                            .background(if (autoSelected) c.pillSelectedBg else c.innerSurface)
+                            .background(if (autoSelected) c.elevatedSurface else c.innerSurface)
                             .border(
                                 if (autoSelected) 1.5.dp else 0.8.dp,
                                 if (autoSelected) c.textPrimary else c.borderHairline,
@@ -1181,8 +1214,7 @@ private fun DeviceProfileEditOverlay(
                     }
                 }
 
-                // Icon Picker
-                Text("矢量图标", color = c.textSecondary, fontSize = 13.sp)
+                Text("硬件立体样式", color = c.textSecondary, fontSize = 13.sp)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1194,7 +1226,7 @@ private fun DeviceProfileEditOverlay(
                             label = {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     DeviceIcon(
                                         k,
@@ -1209,7 +1241,6 @@ private fun DeviceProfileEditOverlay(
                     }
                 }
 
-                // Device Type Picker
                 Text("设备类型", color = c.textSecondary, fontSize = 13.sp)
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()),

@@ -1,6 +1,5 @@
 package com.earstats.app.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -68,9 +67,11 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -89,26 +90,21 @@ private data class RingArc(
     val durationMs: Long
 )
 
-/**
- * Computes contiguous 360-degree arcs for each device. Devices with >0 duration receive
- * at least a small visible angular sector so short-duration headphones remain visible on the matrix.
- */
 private fun computeRingArcs(slices: List<DotRingSlice>): List<RingArc> {
     if (slices.isEmpty()) return emptyList()
     val total = slices.sumOf { it.durationMs.coerceAtLeast(0L) }
     if (total <= 0L) {
-        return slices.mapIndexed { idx, s ->
-            RingArc(idx, 180f, 0f, s.color, 0L)
-        }
+        return slices.mapIndexed { idx, s -> RingArc(idx, 110f, 0f, s.color, 0L) }
     }
-    val minSweep = if (slices.size <= 10) 10f else (120f / slices.size)
+    val minSweep = if (slices.size <= 10) 11f else (120f / slices.size)
     val rawWeights = slices.map { s ->
         if (s.durationMs <= 0L) 0f else s.durationMs.toFloat() / total.toFloat()
     }
-    val activeIndices = rawWeights.indices.filter { rawWeights[it] > 0f }
-    val reserved = activeIndices.size * minSweep
+    val activeCount = rawWeights.count { it > 0f }
+    val reserved = activeCount * minSweep
     val distributable = (360f - reserved).coerceAtLeast(0f)
-    var cursor = 180f // Start at bottom-left / 6-9 o'clock aesthetic sweep
+    // Start near 7 o'clock (112°) so small slices glow organically at the bottom-left like the reference video
+    var cursor = 112f
     return slices.mapIndexed { idx, s ->
         val sweep = if (rawWeights[idx] > 0f) minSweep + rawWeights[idx] * distributable else 0f
         val arc = RingArc(idx, cursor, sweep, s.color, s.durationMs)
@@ -126,8 +122,7 @@ private fun normalizeDeg(angle: Float): Float {
 private fun angleInArc(deg: Float, startDeg: Float, sweepDeg: Float): Boolean {
     if (sweepDeg <= 0.01f) return false
     if (sweepDeg >= 359.5f) return true
-    val rel = normalizeDeg(deg - startDeg)
-    return rel <= sweepDeg
+    return normalizeDeg(deg - startDeg) <= sweepDeg
 }
 
 private fun angularDistanceToArc(deg: Float, startDeg: Float, sweepDeg: Float): Float {
@@ -135,79 +130,89 @@ private fun angularDistanceToArc(deg: Float, startDeg: Float, sweepDeg: Float): 
     if (sweepDeg >= 359.5f) return 0f
     val rel = normalizeDeg(deg - startDeg)
     if (rel <= sweepDeg) return 0f
-    val distEnd = rel - sweepDeg
-    val distStart = 360f - rel
-    return min(distEnd, distStart)
+    return min(rel - sweepDeg, 360f - rel)
 }
 
 /**
- * Centerpiece concentric radial dot-matrix ring inspired by luminous acoustic hardware displays.
- * Supports:
- * - Spotlight mode (active device's proportional arc illuminates with soft bloom)
- * - Panorama mode (all devices subtly tint their slices while active device burns bright)
- * - Direct tap-on-ring interaction to jump straight to any device slice
+ * Shortest-path angular interpolation so sweeping between neighboring sectors never jumps awkwardly across 0°/360°.
+ */
+private fun lerpAngleDeg(a: Float, b: Float, t: Float): Float {
+    var diff = (b - a) % 360f
+    if (diff > 180f) diff -= 360f
+    if (diff < -180f) diff += 360f
+    return a + diff * t
+}
+
+/**
+ * EarStats 2.0 Flagship Centerpiece: 6-Ring 276-Dot Acoustic Constellation Matrix.
+ * - Live 1:1 finger-drag synchronization via [continuousPage] (zero lag as you swipe the carousel!)
+ * - Soft feathered jewel bloom on active sector + subtle breathing shimmer
+ * - Tap the center readout to toggle Spotlight vs. Panorama multi-color constellation
+ * - Tap any sector on the dot annulus to smoothly jump straight to that device
  */
 @Composable
 fun RadialDotMatrixRing(
     slices: List<DotRingSlice>,
     selectedIndex: Int,
+    continuousPage: Float,
     totalDurationMs: Long,
     centerSubtitle: String,
     panoramaMode: Boolean,
     onSelectIndex: (Int) -> Unit,
+    onTogglePanorama: () -> Unit,
     modifier: Modifier = Modifier,
-    ringSize: Dp = 278.dp
+    ringSize: Dp = 308.dp
 ) {
     val colors = LocalEarStatsColors.current
     val isLight = colors == EarStatsLightColors
     val haptic = LocalHapticFeedback.current
 
     val arcs = remember(slices) { computeRingArcs(slices) }
-    val clampedIndex = selectedIndex.coerceIn(0, (slices.size - 1).coerceAtLeast(0))
+    val maxIdx = (slices.size - 1).coerceAtLeast(0)
+    val clampedIndex = selectedIndex.coerceIn(0, maxIdx)
     val latestSelectedIndex by rememberUpdatedState(clampedIndex)
     val latestOnSelectIndex by rememberUpdatedState(onSelectIndex)
-    val activeArc = arcs.getOrNull(clampedIndex)
+    val latestOnTogglePanorama by rememberUpdatedState(onTogglePanorama)
 
-    val animStart by animateFloatAsState(
-        targetValue = activeArc?.startDeg ?: 180f,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessLow),
-        label = "ring_start"
-    )
-    val animSweep by animateFloatAsState(
-        targetValue = activeArc?.sweepDeg ?: 0f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow),
-        label = "ring_sweep"
-    )
-    val activeColor by animateColorAsState(
-        targetValue = activeArc?.color ?: colors.musicAccent,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-        label = "ring_color"
-    )
+    // Continuous 1:1 finger-drag interpolation between page floor and ceil!
+    val clampedPage = continuousPage.coerceIn(0f, maxIdx.toFloat())
+    val loIdx = floor(clampedPage).toInt().coerceIn(0, maxIdx)
+    val hiIdx = ceil(clampedPage).toInt().coerceIn(0, maxIdx)
+    val frac = (clampedPage - loIdx).coerceIn(0f, 1f)
+
+    val loArc = arcs.getOrNull(loIdx)
+    val hiArc = arcs.getOrNull(hiIdx) ?: loArc
+
+    val liveStart = if (loArc != null && hiArc != null) lerpAngleDeg(loArc.startDeg, hiArc.startDeg, frac) else 112f
+    val liveSweep = if (loArc != null && hiArc != null) lerp(loArc.sweepDeg, hiArc.sweepDeg, frac) else 0f
+    val liveColor = if (loArc != null && hiArc != null) lerpColor(loArc.color, hiArc.color, frac) else colors.musicAccent
+
     val panoramaMix by animateFloatAsState(
         targetValue = if (panoramaMode) 1f else 0f,
-        animationSpec = tween(durationMillis = 320),
-        label = "ring_panorama"
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "ring_panorama_mix"
     )
 
-    val pulseTransition = rememberInfiniteTransition(label = "ring_pulse")
-    val pulse by pulseTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.08f,
+    val shimmerTransition = rememberInfiniteTransition(label = "constellation_shimmer")
+    val breathe by shimmerTransition.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.10f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "dot_pulse"
+        label = "constellation_breathe"
     )
 
-    // Precompute concentric staggered dot lattice geometry (5 rings, 200 precision dots)
+    // 6 concentric precision staggered rings (276 ultra-fine micro-dots matching luxury watch/acoustic aesthetics)
     val ringSpecs = remember {
         listOf(
-            0.57f to 28,
-            0.665f to 34,
-            0.76f to 40,
-            0.855f to 46,
-            0.95f to 52
+            0.555f to 32,
+            0.635f to 38,
+            0.715f to 44,
+            0.795f to 48,
+            0.875f to 54,
+            0.955f to 60
         )
     }
 
@@ -222,15 +227,21 @@ fun RadialDotMatrixRing(
                 .matchParentSize()
                 .pointerInput(arcs) {
                     detectTapGestures { pos ->
-                        if (arcs.isEmpty()) return@detectTapGestures
                         val cx = size.width / 2f
                         val cy = size.height / 2f
                         val dx = pos.x - cx
                         val dy = pos.y - cy
                         val dist = hypot(dx, dy)
                         val maxR = min(size.width, size.height) / 2f
-                        // Ignore taps outside the dot ring annulus (center label & outer canvas corners)
-                        if (dist < maxR * 0.44f || dist > maxR * 1.02f) return@detectTapGestures
+                        if (dist < maxR * 0.44f) {
+                            // Tap center readout toggles Panorama / Spotlight mode!
+                            if (arcs.size > 1) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnTogglePanorama()
+                            }
+                            return@detectTapGestures
+                        }
+                        if (dist > maxR * 1.02f || arcs.isEmpty()) return@detectTapGestures
                         val deg = normalizeDeg((atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat())
                         val hit = arcs.firstOrNull { angleInArc(deg, it.startDeg, it.sweepDeg) }
                         if (hit != null && hit.index != latestSelectedIndex) {
@@ -241,34 +252,38 @@ fun RadialDotMatrixRing(
                 }
         ) {
             val radius = size.minDimension / 2f
-            val baseDimColor = if (isLight) Color(0xFF1A1A24).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.17f)
+            val dormantColor = if (isLight) Color(0xFF14141D).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.15f)
 
-            // Subtle ambient radial halo behind the active sector
-            if (animSweep > 1f) {
-                val midRad = ((animStart + animSweep / 2f) * PI / 180.0)
+            // Soft luminous ambient cloud behind the lit sector (gives depth without washing out crisp dots)
+            if (liveSweep > 1f) {
+                val midRad = ((liveStart + liveSweep / 2f) * PI / 180.0)
+                val glowOffset = radius * (if (liveSweep > 240f) 0.15f else 0.72f)
                 val glowCenter = Offset(
-                    center.x + cos(midRad).toFloat() * radius * 0.72f,
-                    center.y + sin(midRad).toFloat() * radius * 0.72f
+                    center.x + cos(midRad).toFloat() * glowOffset,
+                    center.y + sin(midRad).toFloat() * glowOffset
                 )
+                val glowRadius = radius * lerp(0.42f, 0.98f, (liveSweep / 360f).coerceIn(0f, 1f))
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            activeColor.copy(alpha = if (isLight) 0.14f else 0.19f),
-                            activeColor.copy(alpha = 0f)
+                            liveColor.copy(alpha = if (isLight) 0.11f else 0.16f),
+                            liveColor.copy(alpha = if (isLight) 0.03f else 0.05f),
+                            Color.Transparent
                         ),
                         center = glowCenter,
-                        radius = radius * (0.48f + 0.30f * (animSweep / 360f))
+                        radius = glowRadius
                     ),
-                    radius = radius * 0.95f,
+                    radius = glowRadius,
                     center = glowCenter
                 )
             }
 
-            ringSpecs.forEachIndexed { ringIdx, (radiusFraction, dotCount) ->
-                val r = radius * radiusFraction
+            ringSpecs.forEachIndexed { ringIdx, (radiusFrac, dotCount) ->
+                val r = radius * radiusFrac
                 val stepDeg = 360f / dotCount
                 val stagger = if (ringIdx % 2 == 1) stepDeg * 0.5f else 0f
-                val depthWeight = 1f - ringIdx * 0.06f // Inner dots glow slightly tighter
+                // Subtle inner-to-outer jewel falloff (inner rings glow slightly tighter & hotter)
+                val ringHeat = lerp(1.06f, 0.84f, ringIdx / 5f)
 
                 for (i in 0 until dotCount) {
                     val deg = i * stepDeg + stagger
@@ -278,24 +293,25 @@ fun RadialDotMatrixRing(
                         center.y + sin(rad).toFloat() * r
                     )
 
-                    val distToActive = angularDistanceToArc(deg, animStart, animSweep)
+                    val distToActive = angularDistanceToArc(deg, liveStart, liveSweep)
+                    // Feathered organic falloff at sector edges (looks like a glowing cloud rather than a harsh pie cut!)
+                    val featherDeg = lerp(12f, 22f, ringIdx / 5f)
                     val activeIntensity = when {
-                        animSweep <= 0.1f -> 0f
+                        liveSweep <= 0.1f -> 0f
                         distToActive <= 0f -> 1f
-                        distToActive < 14f -> (1f - distToActive / 14f).let { it * it }
+                        distToActive < featherDeg -> (1f - distToActive / featherDeg).pow(1.8f)
                         else -> 0f
                     }
 
-                    if (activeIntensity > 0.04f) {
-                        val dotR = lerp(1.55.dp.toPx(), 2.55.dp.toPx(), activeIntensity) *
-                            (0.94f + 0.06f * pulse) * depthWeight
-                        // Soft neon bloom halo
-                        val haloR = dotR * lerp(1.8f, 3.3f, activeIntensity)
+                    if (activeIntensity > 0.03f) {
+                        val dotR = lerp(1.15.dp.toPx(), 2.25.dp.toPx(), activeIntensity) *
+                            ringHeat * (0.95f + 0.05f * breathe)
+                        val haloR = dotR * lerp(1.8f, 3.6f, activeIntensity)
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    activeColor.copy(alpha = (if (isLight) 0.30f else 0.48f) * activeIntensity),
-                                    activeColor.copy(alpha = 0f)
+                                    liveColor.copy(alpha = (if (isLight) 0.28f else 0.52f) * activeIntensity),
+                                    liveColor.copy(alpha = 0f)
                                 ),
                                 center = pt,
                                 radius = haloR
@@ -303,59 +319,67 @@ fun RadialDotMatrixRing(
                             radius = haloR,
                             center = pt
                         )
-                        // Luminous core dot with subtle hot center
-                        val coreColor = lerpColor(activeColor, Color.White, if (isLight) 0.10f else 0.32f * activeIntensity)
+                        val hotCore = lerpColor(
+                            liveColor,
+                            Color.White,
+                            (if (isLight) 0.06f else 0.36f) * activeIntensity * ringHeat.coerceAtMost(1f)
+                        )
                         drawCircle(
-                            color = coreColor.copy(alpha = lerp(0.28f, 1f, activeIntensity)),
+                            color = hotCore.copy(alpha = lerp(0.24f, 1f, activeIntensity)),
                             radius = dotR,
                             center = pt
                         )
                     } else if (panoramaMix > 0.02f) {
                         val owner = arcs.firstOrNull { angleInArc(deg, it.startDeg, it.sweepDeg) }
                         if (owner != null && owner.durationMs > 0L) {
-                            val tintAlpha = (if (isLight) 0.42f else 0.48f) * panoramaMix
                             drawCircle(
-                                color = owner.color.copy(alpha = tintAlpha),
-                                radius = lerp(1.45.dp.toPx(), 1.95.dp.toPx(), panoramaMix),
+                                color = owner.color.copy(alpha = (if (isLight) 0.42f else 0.46f) * panoramaMix),
+                                radius = lerp(1.15.dp.toPx(), 1.65.dp.toPx(), panoramaMix),
                                 center = pt
                             )
                         } else {
-                            drawCircle(color = baseDimColor, radius = 1.4.dp.toPx(), center = pt)
+                            drawCircle(color = dormantColor, radius = 1.15.dp.toPx(), center = pt)
                         }
                     } else {
-                        drawCircle(
-                            color = baseDimColor,
-                            radius = 1.45.dp.toPx(),
-                            center = pt
-                        )
+                        drawCircle(color = dormantColor, radius = 1.15.dp.toPx(), center = pt)
                     }
                 }
             }
         }
 
-        // Center total duration typography
+        // Sculptural editorial center readout
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             DurationText(
                 durationMs = totalDurationMs,
-                numberSize = 29.sp,
-                unitSize = 13.sp,
+                numberSize = 31.sp,
+                unitSize = 14.sp,
                 color = colors.textPrimary,
                 mutedUnitColor = colors.textSecondary
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(5.dp))
             Text(
                 text = centerSubtitle,
                 color = colors.textSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             )
+            if (panoramaMode && slices.size > 1) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "全景配色",
+                    color = liveColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     }
 }
 
 /**
  * Smooth cubic Bezier dual-curve area chart with vertical gradient fill,
- * previous-period ghost overlay curve, Y-axis grid ticks, and interactive touch scrubbing.
+ * previous-period ghost overlay curve, clean non-duplicate Y ticks, single-point marker,
+ * and interactive touch/drag scrubbing.
  */
 @Composable
 fun DeviceDualCurveChart(
@@ -382,7 +406,6 @@ fun DeviceDualCurveChart(
         previousPoints.maxOfOrNull { it.durationMs } ?: 0L
     ).coerceAtLeast(60_000L)
 
-    // Compute clean human-readable ceiling & ticks without integer-truncation duplicates
     val useHours = maxMs >= 3_600_000L
     val ceilingMs = remember(maxMs, useHours) {
         if (useHours) {
@@ -401,7 +424,7 @@ fun DeviceDualCurveChart(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(174.dp)
+                .height(178.dp)
                 .pointerInput(points) {
                     detectTapGestures { offset ->
                         val leftPad = 34.dp.toPx()
@@ -437,7 +460,6 @@ fun DeviceDualCurveChart(
             fun yFor(ms: Long): Float =
                 baselineY - (ms.toFloat() / ceilingMs.toFloat()).coerceIn(0f, 1f) * plotH
 
-            // Horizontal dashed-like subtle grid lines + left Y labels
             tickRatios.forEach { ratio ->
                 val y = baselineY - ratio * plotH
                 val tickVal = (ceilingMs * ratio).toLong()
@@ -451,7 +473,7 @@ fun DeviceDualCurveChart(
                     else -> "${(tickVal / 60_000.0).roundToInt()}m"
                 }
                 drawLine(
-                    color = colors.borderHairline.copy(alpha = if (isLight) 0.55f else 0.42f),
+                    color = colors.borderHairline.copy(alpha = if (isLight) 0.55f else 0.45f),
                     start = Offset(leftPad, y),
                     end = Offset(leftPad + plotW, y),
                     strokeWidth = 0.75.dp.toPx()
@@ -460,8 +482,8 @@ fun DeviceDualCurveChart(
                 drawText(measured, topLeft = Offset(0f, y - measured.size.height / 2f))
             }
 
-            // Secondary comparison curve (previous period)
-            if (previousPoints.isNotEmpty() && previousPoints.any { it.durationMs > 0L }) {
+            // Secondary ghost comparison curve
+            if (previousPoints.isNotEmpty() && previousPoints.any { it.durationMs > 0L } && n > 1) {
                 val prevCoords = List(n) { i ->
                     val v = previousPoints.getOrNull(i)?.durationMs ?: 0L
                     Offset(xFor(i), yFor(v))
@@ -473,29 +495,29 @@ fun DeviceDualCurveChart(
                     lineTo(prevCoords.first().x, baselineY)
                     close()
                 }
-                val ghostColor = if (isLight) Color(0xFF6B6B7C) else Color(0xFFA0A0B8)
+                val ghostColor = if (isLight) Color(0xFF6B6B7C) else Color(0xFF9C9CB6)
                 drawPath(
                     path = prevFill,
                     brush = Brush.verticalGradient(
-                        colors = listOf(ghostColor.copy(alpha = 0.11f), Color.Transparent),
+                        colors = listOf(ghostColor.copy(alpha = 0.12f), Color.Transparent),
                         startY = topPad,
                         endY = baselineY
                     )
                 )
                 drawPath(
                     path = prevPath,
-                    color = ghostColor.copy(alpha = if (isLight) 0.40f else 0.34f),
+                    color = ghostColor.copy(alpha = if (isLight) 0.38f else 0.36f),
                     style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
 
-            // Primary current-period glowing Bezier curve + vertical area fill (or visible point marker when n == 1)
+            // Primary glowing Bezier curve + vertical area fill (or crisp point when n == 1)
             val curCoords = points.mapIndexed { i, pt -> Offset(xFor(i), yFor(pt.durationMs)) }
             if (curCoords.size == 1) {
                 val pt = curCoords[0]
                 drawLine(
                     brush = Brush.verticalGradient(
-                        colors = listOf(accentColor.copy(alpha = 0.75f), accentColor.copy(alpha = 0.08f)),
+                        colors = listOf(accentColor.copy(alpha = 0.78f), accentColor.copy(alpha = 0.08f)),
                         startY = pt.y,
                         endY = baselineY
                     ),
@@ -519,43 +541,39 @@ fun DeviceDualCurveChart(
                     path = curFill,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = if (isLight) 0.28f else 0.40f),
-                            accentColor.copy(alpha = if (isLight) 0.04f else 0.06f),
+                            accentColor.copy(alpha = if (isLight) 0.28f else 0.44f),
+                            accentColor.copy(alpha = if (isLight) 0.05f else 0.08f),
                             Color.Transparent
                         ),
                         startY = topPad,
                         endY = baselineY
                     )
                 )
-                // Soft outer neon glow stroke
                 drawPath(
                     path = curPath,
-                    color = accentColor.copy(alpha = if (isLight) 0.18f else 0.32f),
-                    style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    color = accentColor.copy(alpha = if (isLight) 0.18f else 0.36f),
+                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
-                // Crisp primary stroke
                 drawPath(
                     path = curPath,
                     color = accentColor,
-                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
 
-            // Active scrubbed indicator
             if (selectedIdx in curCoords.indices) {
                 val pt = curCoords[selectedIdx]
                 drawLine(
-                    color = accentColor.copy(alpha = 0.45f),
+                    color = accentColor.copy(alpha = 0.50f),
                     start = Offset(pt.x, topPad),
                     end = Offset(pt.x, baselineY),
                     strokeWidth = 1.dp.toPx()
                 )
-                drawCircle(accentColor.copy(alpha = 0.26f), radius = 9.dp.toPx(), center = pt)
+                drawCircle(accentColor.copy(alpha = 0.28f), radius = 9.dp.toPx(), center = pt)
                 drawCircle(accentColor, radius = 4.5.dp.toPx(), center = pt)
                 drawCircle(Color.White, radius = 2.dp.toPx(), center = pt)
             }
 
-            // Clean decimated X-axis labels
             val maxLabels = min(n, 5)
             val indicesToShow = if (n <= maxLabels) {
                 (0 until n).toList()
@@ -572,7 +590,6 @@ fun DeviceDualCurveChart(
             }
         }
 
-        // Scrub readout or comparison legend
         Spacer(Modifier.height(6.dp))
         if (selectedIdx in points.indices) {
             val cur = points[selectedIdx]
@@ -608,7 +625,7 @@ fun DeviceDualCurveChart(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                Text("滑动查看每日", color = colors.textTertiary, fontSize = 10.sp)
+                Text("滑动查看明细", color = colors.textTertiary, fontSize = 10.sp)
             }
         }
     }
@@ -643,7 +660,6 @@ private fun LegendChip(color: Color, label: String) {
 
 /**
  * 24-Hour filled polar wedge radar clock matching the video's "使用时段" centerpiece.
- * Interactive: tap any radial wedge to inspect that hour's usage duration.
  */
 @Composable
 fun PolarHourClockChart(
@@ -660,7 +676,7 @@ fun PolarHourClockChart(
     val measurer = rememberTextMeasurer()
     val haptic = LocalHapticFeedback.current
     val byHour = remember(buckets) { buckets.associateBy { it.hour } }
-    val labelStyle = TextStyle(color = colors.textTertiary, fontSize = 10.sp, fontFeatureSettings = "tnum")
+    val labelStyle = TextStyle(color = colors.textSecondary, fontSize = 10.sp, fontFeatureSettings = "tnum")
 
     Canvas(
         modifier = modifier
@@ -671,9 +687,7 @@ fun PolarHourClockChart(
                     val dy = pos.y - this.size.height / 2f
                     val dist = hypot(dx, dy)
                     val maxR = min(this.size.width, this.size.height) / 2f
-                    // Restrict hits to the wedge annulus (ignore center hub hole and outer corners)
                     if (dist < maxR * 0.22f || dist > maxR * 0.84f) return@detectTapGestures
-                    // 0h is at 12 o'clock (-90°), clockwise
                     val deg = normalizeDeg((atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat() + 90f)
                     val hour = ((deg / 15f).toInt()) % 24
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -684,15 +698,13 @@ fun PolarHourClockChart(
         val r = this.size.minDimension / 2f
         val outerR = r * 0.78f
         val innerR = r * 0.22f
-        val dialBg = if (isLight) Color.Black.copy(alpha = 0.045f) else Color.White.copy(alpha = 0.055f)
+        val dialBg = if (isLight) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.045f)
         val gridLine = if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.09f)
 
-        // Subtle dark circular dial base & guide rings
         drawCircle(dialBg, radius = outerR, center = center)
         drawCircle(gridLine, radius = outerR, center = center, style = Stroke(0.75.dp.toPx()))
         drawCircle(gridLine, radius = lerp(innerR, outerR, 0.5f), center = center, style = Stroke(0.6.dp.toPx()))
 
-        // 24 polar wedges
         for (h in 0..23) {
             val bucket = byHour[h]
             val f = bucket?.fractionOfPeak?.coerceIn(0f, 1f) ?: 0f
@@ -702,9 +714,9 @@ fun PolarHourClockChart(
             val wedgeR = if (f > 0f) lerp(innerR + (outerR - innerR) * 0.16f, outerR, f) else innerR + (outerR - innerR) * 0.10f
 
             val wedgeColor = when {
-                f <= 0f -> if (isLight) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.045f)
+                f <= 0f -> if (isLight) Color.Black.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.04f)
                 isFocused -> accentColor
-                else -> accentColor.copy(alpha = lerp(0.22f, 0.62f, f))
+                else -> accentColor.copy(alpha = lerp(0.24f, 0.66f, f))
             }
 
             val path = Path().apply {
@@ -735,22 +747,20 @@ fun PolarHourClockChart(
             drawPath(path = path, color = wedgeColor)
             if (isFocused && f > 0f) {
                 drawArc(
-                    color = Color.White.copy(alpha = if (isLight) 0.65f else 0.80f),
+                    color = Color.White.copy(alpha = if (isLight) 0.65f else 0.85f),
                     startAngle = startAngle,
                     sweepAngle = sweepAngle,
                     useCenter = false,
                     topLeft = Offset(center.x - wedgeR, center.y - wedgeR),
                     size = Size(wedgeR * 2f, wedgeR * 2f),
-                    style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
         }
 
-        // Inner hub hole
-        drawCircle(if (isLight) colors.cardSurface else Color(0xFF101014), radius = innerR, center = center)
+        drawCircle(if (isLight) colors.cardSurface else Color(0xFF0E0E13), radius = innerR, center = center)
         drawCircle(gridLine, radius = innerR, center = center, style = Stroke(0.75.dp.toPx()))
 
-        // Outer cardinal clock markers (0, 6, 12, 18)
         listOf(0, 6, 12, 18).forEach { h ->
             val rad = (-90.0 + h * 15.0) * PI / 180.0
             val labelR = r * 0.90f
@@ -766,7 +776,7 @@ fun PolarHourClockChart(
 
 /**
  * Interactive Weekday Bubble Strip (日 一 二 三 四 五 六) with connecting horizontal track
- * and proportionally scaled glowing orbs, inspired by the video's bottom section of "使用时段".
+ * and proportionally scaled glowing orbs.
  */
 @Composable
 fun WeekdayBubbleTrack(
@@ -778,7 +788,6 @@ fun WeekdayBubbleTrack(
     val colors = LocalEarStatsColors.current
     val isLight = colors == EarStatsLightColors
     val totalMs = remember(buckets) { buckets.sumOf { it.durationMs }.coerceAtLeast(1L) }
-    // Display order: 日 一 二 三 四 五 六 (dayOfWeek: 7, 1, 2, 3, 4, 5, 6)
     val ordered = remember(buckets) {
         val map = buckets.associateBy { it.dayOfWeek }
         listOf(
@@ -837,17 +846,17 @@ fun WeekdayBubbleTrack(
             ordered.forEachIndexed { idx, (_, bucket) ->
                 val cx = (idx + 0.5f) * step
                 val f = bucket.fractionOfPeak.coerceIn(0f, 1f)
-                val dotR = if (bucket.durationMs <= 0L) 2.6.dp.toPx() else lerp(4.dp.toPx(), 9.2.dp.toPx(), f)
+                val dotR = if (bucket.durationMs <= 0L) 2.5.dp.toPx() else lerp(4.dp.toPx(), 9.4.dp.toPx(), f)
                 val isPeak = f >= 0.999f && bucket.durationMs > 0L
                 val isSelected = pickedDow == bucket.dayOfWeek
                 if (bucket.durationMs > 0L && (isPeak || isSelected || f > 0.45f)) {
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(accentColor.copy(alpha = 0.42f), Color.Transparent),
+                            colors = listOf(accentColor.copy(alpha = 0.46f), Color.Transparent),
                             center = Offset(cx, cy),
-                            radius = dotR * 2.1f
+                            radius = dotR * 2.2f
                         ),
-                        radius = dotR * 2.1f,
+                        radius = dotR * 2.2f,
                         center = Offset(cx, cy)
                     )
                 }
@@ -890,9 +899,6 @@ fun WeekdayBubbleTrack(
     }
 }
 
-/**
- * Animated capsule progress bar for Time-of-Day, Peak Weekday, and Hearing Safety metrics.
- */
 @Composable
 fun AccentProgressBar(
     fraction: Float,

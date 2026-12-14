@@ -46,7 +46,7 @@ import kotlin.math.roundToInt
 fun SettingsSheet(
     settings: AppSettingsState,
     vm: MainViewModel,
-    onDismiss: () -> Unit,
+    onDismiss: (() -> Unit)?,
     onRequestPermissions: () -> Unit,
     onBatterySettings: () -> Unit,
     onNotificationListenerSettings: () -> Unit,
@@ -57,22 +57,29 @@ fun SettingsSheet(
     val accessGranted = remember(context, permissionVersion) { EarStatsMediaListenerService.isAccessGranted(context) }
     val c = LocalEarStatsColors.current
     val glassBackdrop = LocalGlassBackdrop.current
-    Column(modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            CircularIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", onDismiss, recordSource = false)
-            Text("设置", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    val embedded = onDismiss == null
+    Column(modifier.fillMaxSize().padding(horizontal = if (embedded) 16.dp else 20.dp)) {
+        if (onDismiss != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "返回", onDismiss, recordSource = false)
+                Text("设置", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            }
         }
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(top = 6.dp, bottom = 28.dp),
+                .padding(
+                    top = if (embedded) 14.dp else 6.dp,
+                    bottom = if (embedded) 122.dp else 28.dp
+                ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (embedded) ScreenHeader("设置")
             MatteCard(Modifier.fillMaxWidth()) {
                 val active = remember { XposedStatus.isModuleActive() }
                 SectionLabel("LSPosed 模块状态")
@@ -170,7 +177,7 @@ fun SettingsSheet(
             MatteCard(Modifier.fillMaxWidth()) {
                 SectionLabel("外观与动效")
                 FlatSegmentedControl(
-                    listOf("深色炭黑", "浅色岩白", "跟随系统"),
+                    listOf("深色", "浅色", "跟随系统"),
                     settings.themeMode.ordinal,
                     { vm.updateThemeMode(ThemeMode.entries[it]) }
                 )
@@ -222,10 +229,17 @@ fun SettingsSheet(
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = c.borderHairline)
                 Spacer(Modifier.height(12.dp))
+                SettingSwitch(
+                    "演示模式",
+                    settings.demoModeEnabled,
+                    vm::updateDemoModeEnabled,
+                    "将示例数据计入统计，关闭后仅显示真实记录"
+                )
+                Spacer(Modifier.height(10.dp))
                 LiquidGlassPillButton(
                     text = "重新查看初次引导",
                     onClick = {
-                        onDismiss()
+                        onDismiss?.invoke()
                         vm.restartOnboarding()
                     },
                     modifier = Modifier.fillMaxWidth()

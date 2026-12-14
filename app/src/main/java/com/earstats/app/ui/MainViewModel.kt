@@ -52,7 +52,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)
 
     fun selectMood(mood: MoodType) = mutate { it.setManualMood(mood) }
-    fun selectTab(index: Int) { tab.value=index.coerceIn(0,2) }
+    fun selectTab(index: Int) { tab.value=index.coerceIn(0,3) }
     fun setMetricMode(mode: MetricMode) { query.update { it.copy(mode=mode) } }
     fun setPeriod(period: StatsPeriod) { query.update { it.copy(period=period,offset=0) } }
     fun shiftPeriodOffset(delta: Int) { query.update { if(it.period==StatsPeriod.ALL) it else it.copy(offset=(it.offset.toLong()+delta).coerceIn(-1000,0).toInt()) } }

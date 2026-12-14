@@ -3,7 +3,9 @@ package com.earstats.app.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,7 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.runtime.Composable
@@ -39,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
@@ -50,6 +54,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,6 +86,7 @@ internal val LocalLiquidBottomTabScale =
 
 @Composable
 fun RowScope.LiquidBottomTab(
+    selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
@@ -89,7 +95,8 @@ fun RowScope.LiquidBottomTab(
     Column(
         modifier
             .clip(Capsule())
-            .clickable(
+            .selectable(
+                selected = selected,
                 interactionSource = null,
                 indication = null,
                 role = Role.Tab,
@@ -119,10 +126,15 @@ fun LiquidBottomTabs(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
-    val containerColor =
-        if (isLightTheme) Color(0xFFFAFAFA).copy(0.4f)
-        else Color(0xFF121212).copy(0.4f)
-
+    val containerColor = (if (isLightTheme) Color.White else Color(0xFF131318)).copy(alpha = 0.78f)
+    val rim = remember(isLightTheme) {
+        val edge = if (isLightTheme) Color.Black else Color.White
+        Brush.verticalGradient(
+            listOf(edge.copy(alpha = if (isLightTheme) 0.12f else 0.30f), edge.copy(alpha = 0.04f))
+        )
+    }
+    val dockHeight = 62.dp
+    val lensHeight = dockHeight - 8.dp
     val tabsBackdrop = rememberLayerBackdrop()
 
     BoxWithConstraints(
@@ -135,7 +147,7 @@ fun LiquidBottomTabs(
         }
 
         val offsetAnimation = remember { Animatable(0f) }
-        val panelOffset by remember(density) {
+        val panelOffset by remember(density, constraints.maxWidth) {
             derivedStateOf {
                 val fraction = (offsetAnimation.value / constraints.maxWidth).fastCoerceIn(-1f, 1f)
                 with(density) {
@@ -151,14 +163,14 @@ fun LiquidBottomTabs(
         var currentIndex by remember {
             mutableIntStateOf(selectedTabIndex())
         }
-        val dampedDragAnimation = remember(animationScope) {
+        val dampedDragAnimation = remember(animationScope, tabWidth, isLtr, tabsCount) {
             DampedDragAnimation(
                 animationScope = animationScope,
                 initialValue = selectedTabIndex().toFloat(),
                 valueRange = 0f..(tabsCount - 1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 78f / 56f,
+                pressedScale = 76f / 54f,
                 onDragStarted = {},
                 onDragStopped = {
                     val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
@@ -197,7 +209,7 @@ fun LiquidBottomTabs(
                 }
         }
 
-        val interactiveHighlight = remember(animationScope) {
+        val interactiveHighlight = remember(animationScope, dampedDragAnimation) {
             InteractiveHighlight(
                 animationScope = animationScope,
                 position = { size, _ ->
@@ -232,7 +244,9 @@ fun LiquidBottomTabs(
                     onDrawSurface = { drawRect(containerColor) }
                 )
                 .then(interactiveHighlight.modifier)
-                .height(64f.dp)
+                .border(Dp.Hairline, rim, Capsule())
+                .selectableGroup()
+                .height(dockHeight)
                 .fillMaxWidth()
                 .padding(4f.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -271,7 +285,7 @@ fun LiquidBottomTabs(
                         onDrawSurface = { drawRect(containerColor) }
                     )
                     .then(interactiveHighlight.modifier)
-                    .height(56f.dp)
+                    .height(lensHeight)
                     .fillMaxWidth()
                     .padding(horizontal = 4f.dp)
                     .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
@@ -325,15 +339,11 @@ fun LiquidBottomTabs(
                     },
                     onDrawSurface = {
                         val progress = dampedDragAnimation.pressProgress
-                        drawRect(
-                            if (isLightTheme) Color.Black.copy(0.1f)
-                            else Color.White.copy(0.1f),
-                            alpha = 1f - progress
-                        )
+                        drawRect(accentColor.copy(alpha = 0.12f * (1f - progress)))
                         drawRect(Color.Black.copy(alpha = 0.03f * progress))
                     }
                 )
-                .height(56f.dp)
+                .height(lensHeight)
                 .fillMaxWidth(1f / tabsCount)
         )
     }
@@ -346,8 +356,9 @@ private data class EarStatsTabItem(
 
 private val EarStatsTabs = listOf(
     EarStatsTabItem("今天", Icons.Rounded.GridView),
-    EarStatsTabItem("统计", Icons.Rounded.BarChart),
-    EarStatsTabItem("设备", Icons.Rounded.Headphones)
+    EarStatsTabItem("趋势", Icons.Rounded.Equalizer),
+    EarStatsTabItem("设备", Icons.Rounded.Headphones),
+    EarStatsTabItem("设置", Icons.Rounded.Tune)
 )
 
 @Composable
@@ -359,8 +370,7 @@ fun EarStatsLiquidBottomBar(
 ) {
     val colors = LocalEarStatsColors.current
     val isLightTheme = colors == EarStatsLightColors
-    val contentColor = if (isLightTheme) Color.Black else Color.White
-    val iconColorFilter = remember(contentColor) { ColorFilter.tint(contentColor) }
+    val inactiveColor = if (isLightTheme) Color(0xFF6B6B7A) else Color(0xFF8A8A98)
 
     LiquidBottomTabs(
         selectedTabIndex = { selectedTab },
@@ -368,12 +378,15 @@ fun EarStatsLiquidBottomBar(
         backdrop = backdrop,
         tabsCount = EarStatsTabs.size,
         isLightTheme = isLightTheme,
-        accentColor = colors.musicAccent,
+        accentColor = colors.dockAccent,
         modifier = modifier
     ) {
         EarStatsTabs.forEachIndexed { index, tab ->
             val painter = rememberVectorPainter(tab.icon)
-            LiquidBottomTab(onClick = { onTabSelected(index) }) {
+            val selected = index == selectedTab
+            val contentColor = if (selected) colors.dockAccent else inactiveColor
+            val iconColorFilter = remember(contentColor) { ColorFilter.tint(contentColor) }
+            LiquidBottomTab(selected = selected, onClick = { onTabSelected(index) }) {
                 Box(
                     Modifier
                         .size(24f.dp)
@@ -384,7 +397,7 @@ fun EarStatsLiquidBottomBar(
                     style = TextStyle(
                         color = contentColor,
                         fontSize = 11f.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                     )
                 )
             }
