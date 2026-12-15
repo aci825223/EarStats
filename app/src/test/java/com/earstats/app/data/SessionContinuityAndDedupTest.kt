@@ -1,5 +1,6 @@
 package com.earstats.app.data
 
+import com.earstats.app.tracking.EarStatsMediaListenerService
 import com.earstats.app.tracking.MediaTrackTracker
 import org.junit.Assert.*
 import org.junit.Test
@@ -162,5 +163,24 @@ class SessionContinuityAndDedupTest {
         assertFalse(group.merge(SessionGroup(4, "a", 240401, 240500, 99, 0f, 0f, null), 120000))
         assertFalse(group.merge(SessionGroup(5, "b", 120400, 120500, 100, 0f, 0f, null), 120000))
         assertFalse(group.merge(SessionGroup(6, "a", 120400, 120500, 100, 0f, 0f, "other"), 60000))
+    }
+
+    @Test fun normalizesRollingLyricMetadataFromChinesePlayers() {
+        assertEquals(
+            "天龙八部之宿敌" to "许嵩",
+            EarStatsMediaListenerService.normalizeTrackMetadata(
+                "月下门童喟叹 昨夜太平长安",
+                "天龙八部之宿敌 — 许嵩",
+                "天龙八部之宿敌"
+            )
+        )
+        assertEquals(
+            "晴天" to "周杰伦",
+            EarStatsMediaListenerService.normalizeTrackMetadata("晴天", "周杰伦", "叶惠美")
+        )
+        assertEquals(
+            "晴天" to "周杰伦",
+            EarStatsMediaListenerService.normalizeTrackMetadata("晴天 - 周杰伦", "", "")
+        )
     }
 }

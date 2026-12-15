@@ -24,6 +24,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.earstats.app.data.EarStatsPrefs
 import com.earstats.app.data.NowPlayingTrack
+import com.earstats.app.diagnostics.DiagLog
 
 class EarStatsMediaListenerService : NotificationListenerService() {
     companion object {
@@ -48,6 +49,53 @@ class EarStatsMediaListenerService : NotificationListenerService() {
             else -> false
         }
 
+        /**
+         * Many Chinese players (汽水音乐 / 网易云 / QQ音乐 / 小米音乐) with Super Island / Bluetooth lyrics enabled
+         * put the rolling lyric line into METADATA_KEY_TITLE and move "SongTitle — Artist" into METADATA_KEY_ARTIST.
+         * Detect that pattern so each lyric line isn't recorded as a separate song!
+         */
+        internal fun normalizeTrackMetadata(
+            rawTitle: String,
+            rawArtist: String,
+            rawAlbum: String
+        ): Pair<String, String> {
+            var title = rawTitle.trim()
+            var artist = rawArtist.trim()
+            val album = rawAlbum.trim()
+
+            // Case 1: Rolling lyric in title, real "SongTitle — Artist" (or "SongTitle - Artist" matching album) in artist
+            val dashDelimiters = listOf(" — ", " – ", " - ")
+            for (sep in dashDelimiters) {
+                if (sep in artist) {
+                    val parts = artist.split(sep, limit = 2)
+                    val candTitle = parts[0].trim()
+                    val candArtist = parts[1].trim()
+                    val isExplicitLyricDash = sep != " - "
+                    val matchesAlbum = album.isNotBlank() && (
+                        candTitle.equals(album, ignoreCase = true) ||
+                            album.contains(candTitle, ignoreCase = true) ||
+                            candTitle.contains(album, ignoreCase = true)
+                        )
+                    if (candTitle.isNotBlank() && candArtist.isNotBlank() &&
+                        !title.equals(candTitle, ignoreCase = true) &&
+                        (isExplicitLyricDash || matchesAlbum)
+                    ) {
+                        return candTitle to candArtist
+                    }
+                }
+            }
+
+            // Case 2: Blank artist with "Title - Artist" packed into title
+            if (artist.isBlank() && " - " in title) {
+                val parts = title.split(" - ", limit = 2)
+                if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                    title = parts[0].trim()
+                    artist = parts[1].trim()
+                }
+            }
+            return title to artist
+        }
+
         internal fun extractTrackFromController(
             context: Context,
             controller: MediaController
@@ -60,23 +108,17 @@ class EarStatsMediaListenerService : NotificationListenerService() {
                 .firstOrNull { it.isNotEmpty() }
                 .orEmpty()
 
-            var title = text(METADATA_KEY_TITLE, METADATA_KEY_DISPLAY_TITLE)
-            var artist = text(
+            val rawTitle = text(METADATA_KEY_TITLE, METADATA_KEY_DISPLAY_TITLE)
+            val rawArtist = text(
                 METADATA_KEY_ARTIST,
                 METADATA_KEY_ALBUM_ARTIST,
                 METADATA_KEY_DISPLAY_SUBTITLE,
                 METADATA_KEY_WRITER,
                 METADATA_KEY_DISPLAY_DESCRIPTION
             )
-            if (title.isBlank()) return@runCatching null
-            if (artist.isBlank() && " - " in title) {
-                val parts = title.split(" - ", limit = 2)
-                if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
-                    title = parts[0].trim()
-                    artist = parts[1].trim()
-                }
-            }
+            if (rawTitle.isBlank()) return@runCatching null
             val album = text(METADATA_KEY_ALBUM)
+            val (title, artist) = normalizeTrackMetadata(rawTitle, rawArtist, album)
             val pkg = controller.packageName.orEmpty()
             val label = MusicAppClassifier.label(pkg, context)
             NowPlayingTrack(
@@ -127,6 +169,7 @@ class EarStatsMediaListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         runCatching {
             super.onListenerConnected()
+            DiagLog.log("MediaListener", "onListenerConnected")
             reset()
             val service = getSystemService(MediaSessionManager::class.java) ?: return
             val component = ComponentName(this, EarStatsMediaListenerService::class.java)
@@ -184,9 +227,10 @@ class EarStatsMediaListenerService : NotificationListenerService() {
             val rawArtist = (extras.getCharSequence(Notification.EXTRA_TEXT)
                 ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT))?.toString()?.trim().orEmpty()
             if (rawTitle.isNotBlank()) {
+                val (normTitle, normArtist) = normalizeTrackMetadata(rawTitle, rawArtist, "")
                 notificationTracks[sbn.key] = NowPlayingTrack(
-                    title = rawTitle,
-                    artist = rawArtist,
+                    title = normTitle,
+                    artist = normArtist,
                     album = "",
                     packageName = pkg,
                     appLabel = MusicAppClassifier.label(pkg, this),
@@ -268,6 +312,7 @@ class EarStatsMediaListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        DiagLog.log("MediaListener", "onListenerDisconnected")
         reset()
         runCatching { super.onListenerDisconnected() }
     }

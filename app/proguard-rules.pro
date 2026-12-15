@@ -12,6 +12,8 @@
 -keep class com.kyant.backdrop.** { *; }
 -keep class com.kyant.shapes.** { *; }
 
-# Keep data models used across state/serialization
+# Keep data models & diagnostics used across state/serialization/reporting
 -keep class com.earstats.app.data.ModelsKt { *; }
 -keep class com.earstats.app.data.** { *; }
+-keep class com.earstats.app.diagnostics.** { *; }
+-keep class androidx.core.content.FileProvider { *; }

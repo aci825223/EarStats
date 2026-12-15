@@ -3,6 +3,7 @@ package com.earstats.app.data
 import android.content.*
 import android.content.pm.PackageManager
 import kotlinx.coroutines.flow.*
+import com.earstats.app.diagnostics.DiagLog
 import com.earstats.app.tracking.MusicAppClassifier
 import java.time.*
 import java.io.File
@@ -54,9 +55,15 @@ class EarStatsRepository private constructor(private val context:Context) {
     init {
         if (prefs.settings().demoModeEnabled) DemoDataSeeder.seedIfNeeded(db)
         runCatching {
-            deduplicateDevicesInternal()
-            compactHistory()
-        }.onFailure { Log.w("EarStatsRepository", "Could not consolidate session history", it) }
+            val merged = deduplicateDevicesInternal()
+            val compacted = compactHistory()
+            if (merged > 0 || compacted > 0) {
+                DiagLog.log("Repo", "startup maintenance mergedDevices=$merged compactedSessions=$compacted")
+            }
+        }.onFailure {
+            DiagLog.log("Repo", "startup maintenance failed: ${it.javaClass.simpleName}")
+            Log.w("EarStatsRepository", "Could not consolidate session history", it)
+        }
         subtitle()
     }
 
@@ -312,7 +319,12 @@ class EarStatsRepository private constructor(private val context:Context) {
                     ) else null
                     if (nextWear == null) {
                         val row = resumed ?: WearSession(0, id, t, t, 0, volume, dbLevel, source, canonical.isDemo)
-                        nextWear = row.copy(id = db.saveWear(row))
+                        val saved = row.copy(id = db.saveWear(row))
+                        nextWear = saved
+                        DiagLog.log(
+                            "Repo",
+                            if (resumed != null) "resumed wearId=${saved.id} device=$id" else "new wearId=${saved.id} device=$id"
+                        )
                     }
                     val wearId = checkNotNull(nextWear).id
                     if (playingPackage != null && nextMusic == null) {

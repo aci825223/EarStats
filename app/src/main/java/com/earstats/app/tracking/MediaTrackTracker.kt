@@ -1,6 +1,7 @@
 package com.earstats.app.tracking
 
 import com.earstats.app.data.NowPlayingTrack
+import com.earstats.app.diagnostics.DiagLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +78,10 @@ object MediaTrackTracker {
         val current = state.value
         if (!sameContent(next, current)) {
             state.value = next
+            DiagLog.log(
+                "MediaTrack",
+                if (next == null) "track cleared" else "track active pkg=${next.packageName.ifBlank { "-" }} titleLen=${next.title.length}"
+            )
             if (notify) runCatching { onTrackChanged?.invoke() }
             return next
         }

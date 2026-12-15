@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.earstats.app.diagnostics.DiagLog
 import com.earstats.app.tracking.EarStatsMediaListenerService
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +38,7 @@ import com.earstats.app.data.ThemeMode
 import com.earstats.app.ui.MainViewModel
 import com.earstats.app.ui.components.CircularIconButton
 import com.earstats.app.ui.components.FlatSegmentedControl
+import com.earstats.app.ui.components.LiquidGlassBadge
 import com.earstats.app.ui.components.LiquidGlassPillButton
 import com.earstats.app.ui.components.LiquidSlider
 import com.earstats.app.ui.components.LiquidToggle
@@ -55,11 +57,13 @@ fun SettingsSheet(
     onRequestPermissions: () -> Unit,
     onBatterySettings: () -> Unit,
     onNotificationListenerSettings: () -> Unit,
+    onOpenBugReport: () -> Unit,
     permissionVersion: Int,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val accessGranted = remember(context, permissionVersion) { EarStatsMediaListenerService.isAccessGranted(context) }
+    val hasCrash = remember(context, permissionVersion) { DiagLog.hasCrashLog(context) }
     val uiState by vm.uiState.collectAsState()
     var compacting by remember { mutableStateOf(false) }
     val c = LocalEarStatsColors.current
@@ -302,6 +306,30 @@ fun SettingsSheet(
                             }
                         }
                     },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            MatteCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionLabel("问题反馈与日志诊断")
+                    if (hasCrash) {
+                        LiquidGlassBadge("检测到闪退日志", accentColor = c.warnAmber)
+                    }
+                }
+                Text(
+                    "遇到识歌失败、重复设备或界面异常？可自动抓取脱敏诊断日志，预填 GitHub Issue 或导出文件发给我们快速修复。",
+                    color = c.textSecondary,
+                    fontSize = 12.5.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                LiquidGlassPillButton(
+                    text = "反馈 Bug / 抓取诊断日志",
+                    onClick = onOpenBugReport,
+                    recordSource = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             }

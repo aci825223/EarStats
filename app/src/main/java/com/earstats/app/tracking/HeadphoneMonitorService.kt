@@ -30,6 +30,7 @@ import com.earstats.app.data.DeviceType
 import com.earstats.app.data.EarStatsRepository
 import com.earstats.app.data.HeadphoneDevice
 import com.earstats.app.data.NowPlayingTrack
+import com.earstats.app.diagnostics.DiagLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -220,6 +221,7 @@ class HeadphoneMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        DiagLog.log("Monitor", "HeadphoneMonitorService onCreate")
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
@@ -387,6 +389,12 @@ class HeadphoneMonitorService : Service() {
         val device = hookDevice ?: output(stamp)
         val was = currentId
         currentId = device?.deviceId
+        if (currentId != was) {
+            DiagLog.log(
+                "Monitor",
+                "device change: ${was ?: "none"} -> ${currentId ?: "none"} name=${device?.originalName ?: "-"} type=${device?.deviceType ?: "-"}"
+            )
+        }
         if (was != null && currentId != was) {
             hookPlaying = null
             hookPackage = null
@@ -437,6 +445,7 @@ class HeadphoneMonitorService : Service() {
         // User swiped the app away from recents: flush checkpoint to disk WITHOUT clearing currentId
         // or marking headphone unplugged, so real disconnects still register if the service survives,
         // and process kills still seamlessly resume the same WearSession!
+        DiagLog.log("Monitor", "onTaskRemoved currentId=${currentId ?: "none"}")
         if (::handler.isInitialized) {
             handler.post {
                 if (currentId != null && ::repo.isInitialized) {
@@ -448,6 +457,7 @@ class HeadphoneMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        DiagLog.log("Monitor", "onDestroy currentId=${currentId ?: "none"}")
         if (::handler.isInitialized) {
             handler.post {
                 scope.cancel()

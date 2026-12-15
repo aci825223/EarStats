@@ -2,6 +2,8 @@ package com.earstats.app
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -10,6 +12,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -60,6 +63,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.earstats.app.data.DevicePeriodDetailStats
 import com.earstats.app.data.MetricMode
+import com.earstats.app.diagnostics.GitHubIssuePayload
 import com.earstats.app.tracking.EarStatsMediaListenerService
 import com.earstats.app.ui.MainViewModel
 import com.earstats.app.ui.components.AmbientObsidianBackdrop
@@ -72,6 +76,7 @@ import com.earstats.app.ui.components.LocalGooeyPopupHost
 import com.earstats.app.ui.components.LocalRecordTapSource
 import com.earstats.app.ui.components.TapSourceBounds
 import com.earstats.app.ui.components.rememberGooeyPopupHostState
+import com.earstats.app.ui.screens.BugReportScreen
 import com.earstats.app.ui.screens.DeviceDetailScreen
 import com.earstats.app.ui.screens.DevicesScreen
 import com.earstats.app.ui.screens.OnboardingScreen
@@ -83,6 +88,7 @@ import com.earstats.app.ui.theme.EarStatsTheme
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import java.io.File
 import kotlin.math.pow
 
 class MainActivity : ComponentActivity() {
@@ -126,6 +132,8 @@ class MainActivity : ComponentActivity() {
                 // opening locks the clicked card/button center; back gestures & back buttons NEVER overwrite it.
                 var pendingSource by remember { mutableStateOf<TapSourceBounds?>(null) }
                 var detailSource by remember { mutableStateOf<TapSourceBounds?>(null) }
+                var bugReportSource by remember { mutableStateOf<TapSourceBounds?>(null) }
+                var showBugReport by remember { mutableStateOf(false) }
                 var onboardingExitCenter by remember { mutableStateOf<Offset?>(null) }
 
                 val recordTapSource: (TapSourceBounds) -> Unit = remember {
@@ -196,23 +204,49 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val p = overlayProgress.value.coerceIn(0f, 1f)
+                val bugReportProgress = remember { Animatable(0f) }
+                LaunchedEffect(showBugReport) {
+                    val speedSq = animSpeed * animSpeed
+                    if (showBugReport) {
+                        bugReportSource = pendingSource
+                        bugReportProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.88f,
+                                stiffness = 155f * speedSq
+                            )
+                        )
+                    } else {
+                        bugReportProgress.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = 0.90f,
+                                stiffness = 175f * speedSq
+                            )
+                        )
+                        bugReportSource = null
+                    }
+                }
+                val bugP = bugReportProgress.value.coerceIn(0f, 1f)
                 val mainBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val mainCardBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val secondaryScreenBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val secondaryCardBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
+                val bugReportBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val onboardingBackdrop = rememberLayerBackdrop { drawRect(colors.background); drawContent() }
                 val mainPopupHost = rememberGooeyPopupHostState()
                 val detailPopupHost = rememberGooeyPopupHostState()
 
-                LaunchedEffect(uiState.selectedTab, showDeviceDetail) {
+                LaunchedEffect(uiState.selectedTab, showDeviceDetail, showBugReport) {
                     mainPopupHost.dismiss()
                 }
                 LaunchedEffect(showDeviceDetail) {
                     if (!showDeviceDetail) detailPopupHost.dismiss()
                 }
 
-                BackHandler(enabled = showDeviceDetail) { vm.closeDeviceDetail() }
-                BackHandler(enabled = !needsOnboarding && fromSettings && uiState.selectedDeviceId == null) { finish() }
+                BackHandler(enabled = showBugReport) { showBugReport = false }
+                BackHandler(enabled = !showBugReport && showDeviceDetail) { vm.closeDeviceDetail() }
+                BackHandler(enabled = !showBugReport && !needsOnboarding && fromSettings && uiState.selectedDeviceId == null) { finish() }
 
                 CompositionLocalProvider(LocalRecordTapSource provides recordTapSource) {
                     Box(
@@ -225,7 +259,7 @@ class MainActivity : ComponentActivity() {
                         val rootH = rootSize.height.coerceAtLeast(1).toFloat()
 
                         // Primary layer: 4 tabs + Liquid Glass Bottom Bar (smooth uniform recede + subtle blur)
-                        val bgFactor = maxOf(p, onboardingP)
+                        val bgFactor = maxOf(p, bugP, onboardingP)
                         val mainBlurDp = (bgFactor.pow(1.25f) * 14f).dp
                         Box(
                             Modifier
@@ -300,6 +334,7 @@ class MainActivity : ComponentActivity() {
                                                 onRequestPermissions = ::requestPermissionsFromSheet,
                                                 onBatterySettings = ::openBatterySettings,
                                                 onNotificationListenerSettings = ::openNotificationListenerSettings,
+                                                onOpenBugReport = { showBugReport = true },
                                                 permissionVersion = permissionVersion,
                                                 modifier = page
                                             )
@@ -390,6 +425,52 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        // Bug Report & Diagnostics overlay (Circular Diameter Reveal from Settings button)
+                        if (bugP > 0.004f) {
+                            val center = bugReportSource?.rect?.center ?: Offset(rootW / 2f, rootH * 0.78f)
+                            val maxR = CircularRevealShape.maxRadius(center, rootW, rootH)
+                            val revealRadius = lerp(0f, maxR, bugP)
+                            val bugBlurDp = ((1f - bugP).pow(1.35f) * 22f).dp
+
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        if (bugP < 0.996f) {
+                                            shape = CircularRevealShape(center, revealRadius)
+                                            clip = true
+                                        }
+                                        transformOrigin = TransformOrigin(
+                                            (center.x / rootW).coerceIn(0.05f, 0.95f),
+                                            (center.y / rootH).coerceIn(0.05f, 0.95f)
+                                        )
+                                        val s = lerp(0.92f, 1f, bugP)
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = (bugP * 1.45f).coerceIn(0f, 1f)
+                                    }
+                                    .then(if (bugP < 0.99f) Modifier.blur(bugBlurDp) else Modifier)
+                            ) {
+                                AmbientObsidianBackdrop(
+                                    background = colors.background,
+                                    isLight = isLight,
+                                    ambientTint = ambientTint,
+                                    modifier = Modifier.fillMaxSize().layerBackdrop(bugReportBackdrop)
+                                )
+                                CompositionLocalProvider(LocalGlassBackdrop provides bugReportBackdrop) {
+                                    BugReportScreen(
+                                        uiState = uiState,
+                                        onBack = { showBugReport = false },
+                                        onSubmitGitHub = ::openGitHubBugIssue,
+                                        onShareFile = ::shareDiagnosticReportFile,
+                                        onCopyMarkdown = ::copyDiagnosticMarkdown,
+                                        onToast = ::message,
+                                        modifier = Modifier.safeDrawingPadding()
+                                    )
+                                }
+                            }
+                        }
+
                         // First-install Liquid Glass Onboarding Wizard (circularly contracts away on finish)
                         if (needsOnboarding || onboardingP > 0.004f) {
                             val center = onboardingExitCenter ?: Offset(rootW / 2f, rootH * 0.88f)
@@ -476,6 +557,46 @@ class MainActivity : ComponentActivity() {
             .setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, vm.exportDeviceSummaryText(deviceId))
         if (!open(Intent.createChooser(report, "分享设备聆听报告"))) message("没有可用的分享应用")
+    }
+
+    private fun openGitHubBugIssue(payload: GitHubIssuePayload) {
+        if (payload.wasTruncatedForUrl) {
+            copyToClipboard("EarStats 完整诊断报告", payload.fullMarkdown)
+            message("日志较长，完整版已复制到剪贴板，正在打开 GitHub Issues")
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(payload.url))
+        if (!open(intent)) {
+            copyToClipboard("EarStats 完整诊断报告", payload.fullMarkdown)
+            message("未找到浏览器，完整报告已复制到剪贴板")
+        }
+    }
+
+    private fun shareDiagnosticReportFile(file: File) {
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        }.getOrNull()
+        if (uri == null) {
+            message("无法创建诊断文件分享链接")
+            return
+        }
+        val share = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, "EarStats 诊断日志反馈")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (!open(Intent.createChooser(share, "分享 EarStats 诊断报告"))) {
+            message("没有可用的分享应用")
+        }
+    }
+
+    private fun copyDiagnosticMarkdown(markdown: String) {
+        copyToClipboard("EarStats 诊断报告", markdown)
+        message("完整诊断报告已复制到剪贴板")
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        val cm = getSystemService(ClipboardManager::class.java) ?: return
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
     private fun shareReport() {
