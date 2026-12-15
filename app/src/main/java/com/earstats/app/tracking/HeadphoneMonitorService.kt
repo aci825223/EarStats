@@ -1,58 +1,252 @@
 package com.earstats.app.tracking
 
-import android.app.*
-import android.bluetooth.*
-import android.content.*
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.media.*
-import android.os.*
-import com.earstats.app.data.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.collect
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import com.earstats.app.data.DeviceIconKey
+import com.earstats.app.data.DeviceIdentityResolver
+import com.earstats.app.data.DeviceType
+import com.earstats.app.data.EarStatsRepository
+import com.earstats.app.data.HeadphoneDevice
+import com.earstats.app.data.NowPlayingTrack
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.android.asCoroutineDispatcher
-import android.content.SharedPreferences
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
-class HeadphoneMonitorService:Service() {
-    companion object { const val ACTION_XPOSED_EVENT="com.earstats.app.ACTION_XPOSED_EVENT";private const val CHANNEL="earstats_monitor"
-        fun start(context:Context){ val i=Intent(context,HeadphoneMonitorService::class.java);if(Build.VERSION.SDK_INT>=26) context.startForegroundService(i) else context.startService(i) }
+class HeadphoneMonitorService : Service() {
+    companion object {
+        const val ACTION_XPOSED_EVENT = "com.earstats.app.ACTION_XPOSED_EVENT"
+        private const val CHANNEL = "earstats_monitor"
+
+        fun start(context: Context) {
+            val i = Intent(context, HeadphoneMonitorService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)
+        }
     }
-    private val worker=HandlerThread("EarStats-monitor");private lateinit var handler:Handler;private lateinit var scope:CoroutineScope
-    private lateinit var audio:AudioManager;private lateinit var repo:EarStatsRepository
-    private var ticker:Job?=null;private var bluetooth:BluetoothDevice?=null;private var battery:Int?=null
-    private var hookDevice:HeadphoneDevice?=null;private var hookPackage:String?=null;private var hookPlaying:Boolean?=null;private var hookVolume:Float?=null;private var lastEvent=0L
-    private var playbackMedia:Boolean?=null;private var currentId:String?=null
-    private val prefListener=SharedPreferences.OnSharedPreferenceChangeListener { _,key -> if(key in setOf("background_service_enabled","use_xposed_system_collector","track_all_media_as_music","music_app_packages"))handler.post { refresh() } }
-    private val deviceCallback=object:AudioDeviceCallback(){override fun onAudioDevicesAdded(addedDevices:Array<AudioDeviceInfo>){refresh()};override fun onAudioDevicesRemoved(removedDevices:Array<AudioDeviceInfo>){refresh()} }
-    private val playback=object:AudioManager.AudioPlaybackCallback(){override fun onPlaybackConfigChanged(configs:MutableList<AudioPlaybackConfiguration>){playbackMedia=configs.any { it.audioAttributes.usage==AudioAttributes.USAGE_MEDIA };refresh()} }
-    private fun allowed()=Build.VERSION.SDK_INT<31 || checkSelfPermission("android.permission.BLUETOOTH_CONNECT")==PackageManager.PERMISSION_GRANTED
-    private val btReceiver=object:BroadcastReceiver(){override fun onReceive(context:Context,i:Intent){if(!allowed())return;val d=i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
-        when(i.action){BluetoothDevice.ACTION_ACL_DISCONNECTED->if(bluetooth==d){bluetooth=null;battery=null};BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED->if(i.getIntExtra(BluetoothProfile.EXTRA_STATE,-1)==BluetoothProfile.STATE_CONNECTED)bluetooth=d else if(bluetooth==d)bluetooth=null;BluetoothDevice.ACTION_ACL_CONNECTED->if(runCatching { d.bluetoothClass?.majorDeviceClass==BluetoothClass.Device.Major.AUDIO_VIDEO }.getOrDefault(false))bluetooth=d};battery=bluetooth?.let { readBattery(it) };refresh()} }
-    private fun readBattery(d:BluetoothDevice)=if(!allowed())null else runCatching { (BluetoothDevice::class.java.getMethod("getBatteryLevel").invoke(d) as Int).takeIf { it in 0..100 } }.getOrNull()
-    private val hooks=object:BroadcastReceiver(){override fun onReceive(context:Context,i:Intent){if(!repo.prefs.settings().useXposedSystemCollector)return;val now=System.currentTimeMillis();val stamp=i.getLongExtra("timestamp",now).coerceAtMost(now);if(stamp<lastEvent || stamp<now-60000)return
-        val pkg=i.getStringExtra("package_name");val type=i.getStringExtra("event_type")?.lowercase() ?: return
-        when(type){"connected","connect","device_connected","headphone_connected"->{val id=i.getStringExtra("device_id")?.takeIf { it.isNotBlank() } ?: return;val kind=DeviceType.values().find { it.name.equals(i.getStringExtra("device_type"),true) } ?: DeviceType.UNKNOWN;hookDevice=model("hook:$id",i.getStringExtra("device_name") ?: id,kind,stamp)}
-            "disconnect","disconnected","device_disconnected","headphone_disconnected"->{val id=i.getStringExtra("device_id");if(id!=null && hookDevice?.deviceId!="hook:$id")return;hookDevice=null;hookPlaying=null;hookPackage=null;hookVolume=null}
-            "music_start","music_started","playback_start","playback_started"->{hookPackage=pkg;hookPlaying=true}
-            "music_stop","music_stopped","playback_stop","playback_stopped"->{hookPackage=null;hookPlaying=false}
-            "track_metadata" -> {
-                if (pkg.isNullOrBlank()) return
-                lastEvent = stamp
-                MediaTrackTracker.updateFromXposed(NowPlayingTrack(
-                    title = i.getStringExtra("track_title").orEmpty(), artist = i.getStringExtra("track_artist").orEmpty(),
-                    album = i.getStringExtra("track_album").orEmpty(), packageName = pkg, appLabel = MusicAppClassifier.label(pkg),
-                    isPlaying = i.getBooleanExtra("is_playing", false), updatedAt = stamp))
-                return
+
+    private val worker = HandlerThread("EarStats-monitor")
+    private lateinit var handler: Handler
+    private lateinit var scope: CoroutineScope
+    private lateinit var audio: AudioManager
+    private lateinit var repo: EarStatsRepository
+    private var sharedPrefs: SharedPreferences? = null
+    private var ticker: Job? = null
+    private var bluetooth: BluetoothDevice? = null
+    private var battery: Int? = null
+    private var hookDevice: HeadphoneDevice? = null
+    private var hookPackage: String? = null
+    private var hookPlaying: Boolean? = null
+    private var hookVolume: Float? = null
+    private var lastEvent = 0L
+    private var playbackMedia: Boolean? = null
+    private var currentId: String? = null
+
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key in setOf(
+                "background_service_enabled",
+                "use_xposed_system_collector",
+                "track_all_media_as_music",
+                "music_app_packages"
+            )
+        ) {
+            handler.post { refresh() }
+        }
+    }
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<AudioDeviceInfo>) {
+            refresh()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<AudioDeviceInfo>) {
+            refresh()
+        }
+    }
+
+    private val playback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) {
+            playbackMedia = configs.any { it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA }
+            refresh()
+        }
+    }
+
+    private fun allowed() =
+        Build.VERSION.SDK_INT < 31 ||
+            checkSelfPermission("android.permission.BLUETOOTH_CONNECT") == PackageManager.PERMISSION_GRANTED
+
+    private val btReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, i: Intent) {
+            if (!allowed()) return
+            val d = if (Build.VERSION.SDK_INT >= 33) {
+                i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+            } ?: return
+            when (i.action) {
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> if (bluetooth == d) {
+                    bluetooth = null
+                    battery = null
+                }
+
+                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED ->
+                    if (i.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_CONNECTED) {
+                        bluetooth = d
+                    } else if (bluetooth == d) {
+                        bluetooth = null
+                        battery = null
+                    }
+
+                BluetoothDevice.ACTION_ACL_CONNECTED ->
+                    if (runCatching { d.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO }
+                            .getOrDefault(false)
+                    ) {
+                        bluetooth = d
+                    }
             }
-            "volume","volume_changed"->Unit
-            else->return }
-        hookVolume=(i.extras?.get("volume_percent") as? Number)?.toFloat()?.takeIf { it.isFinite() }?.coerceIn(0f,100f);lastEvent=stamp;refresh(stamp)} }
-    override fun onCreate(){super.onCreate();val nm=getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        val builder=if(Build.VERSION.SDK_INT>=26){nm.createNotificationChannel(NotificationChannel(CHANNEL,"耳机时长记录",NotificationManager.IMPORTANCE_LOW).apply { setSound(null,null);enableVibration(false) });Notification.Builder(this,CHANNEL)}else Notification.Builder(this)
-        val notification = builder.setSmallIcon(android.R.drawable.ic_lock_silent_mode_off).setContentTitle("耳机时长记录").setContentText("正在监测耳机连接和播放状态").setOngoing(true).setOnlyAlertOnce(true).build()
+            battery = bluetooth?.let { readBattery(it) }
+            refresh()
+        }
+    }
+
+    private fun readBattery(d: BluetoothDevice): Int? =
+        if (!allowed()) null else runCatching {
+            (BluetoothDevice::class.java.getMethod("getBatteryLevel").invoke(d) as Int).takeIf { it in 0..100 }
+        }.getOrNull()
+
+    private val hooks = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, i: Intent) {
+            if (!repo.prefs.settings().useXposedSystemCollector) return
+            val now = System.currentTimeMillis()
+            val stamp = i.getLongExtra("timestamp", now).coerceAtMost(now)
+            if (stamp < lastEvent || stamp < now - 60_000L) return
+            val pkg = i.getStringExtra("package_name")
+            val type = i.getStringExtra("event_type")?.lowercase() ?: return
+            when (type) {
+                "connected", "connect", "device_connected", "headphone_connected" -> {
+                    val rawId = i.getStringExtra("device_id")?.takeIf { it.isNotBlank() } ?: return
+                    val rawName = i.getStringExtra("device_name").orEmpty().ifBlank { rawId }
+                    val explicitKind = DeviceType.entries.find {
+                        it.name.equals(i.getStringExtra("device_type"), true)
+                    }
+                    val isBt = explicitKind != DeviceType.WIRED
+                    val norm = DeviceIdentityResolver.normalizeBluetoothName(rawName)
+                    val (inferredType, iconKey) = DeviceIdentityResolver.inferDeviceTypeAndIcon(norm, isBt, isUsb = false)
+                    val kind = explicitKind?.takeUnless { it == DeviceType.UNKNOWN } ?: inferredType
+                    val canonicalId = if (isBt) {
+                        DeviceIdentityResolver.canonicalBluetoothId(norm, rawId.takeIf { DeviceIdentityResolver.isValidMac(it) })
+                    } else {
+                        DeviceIdentityResolver.canonicalWiredId(norm, isUsb = false)
+                    }
+                    val vendorMac = DeviceIdentityResolver.mergeVendorMacs("", rawId)
+                    hookDevice = HeadphoneDevice(canonicalId, norm.ifBlank { rawName }, null, kind, iconKey, vendorMac, stamp, stamp)
+                }
+
+                "disconnect", "disconnected", "device_disconnected", "headphone_disconnected" -> {
+                    hookDevice = null
+                    hookPlaying = null
+                    hookPackage = null
+                    hookVolume = null
+                }
+
+                "music_start", "music_started", "playback_start", "playback_started" -> {
+                    hookPackage = pkg
+                    hookPlaying = true
+                }
+
+                "music_stop", "music_stopped", "playback_stop", "playback_stopped" -> {
+                    hookPackage = null
+                    hookPlaying = false
+                }
+
+                "track_metadata" -> {
+                    if (pkg.isNullOrBlank()) return
+                    lastEvent = stamp
+                    MediaTrackTracker.updateFromXposed(
+                        NowPlayingTrack(
+                            title = i.getStringExtra("track_title").orEmpty(),
+                            artist = i.getStringExtra("track_artist").orEmpty(),
+                            album = i.getStringExtra("track_album").orEmpty(),
+                            packageName = pkg,
+                            appLabel = MusicAppClassifier.label(pkg, this@HeadphoneMonitorService),
+                            isPlaying = i.getBooleanExtra("is_playing", false),
+                            updatedAt = stamp
+                        )
+                    )
+                    return
+                }
+
+                "volume", "volume_changed" -> Unit
+                else -> return
+            }
+            hookVolume = if (i.hasExtra("volume_percent")) {
+                i.getFloatExtra("volume_percent", Float.NaN)
+                    .takeIf { it.isFinite() }
+                    ?: i.getDoubleExtra("volume_percent", Double.NaN).takeIf { it.isFinite() }?.toFloat()
+                    ?: i.getIntExtra("volume_percent", -1).takeIf { it >= 0 }?.toFloat()
+            } else {
+                null
+            }?.coerceIn(0f, 100f)
+            lastEvent = stamp
+            refresh(stamp)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "耳机时长记录", NotificationManager.IMPORTANCE_LOW).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+            )
+            Notification.Builder(this, CHANNEL)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notification = builder
+            .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+            .setContentTitle("耳机时长记录")
+            .setContentText("正在监测耳机连接和播放状态")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
         try {
             if (Build.VERSION.SDK_INT >= 34) {
-                val fgsType = if (allowed()) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                val fgsType = if (allowed()) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                }
                 startForeground(317, notification, fgsType)
             } else {
                 startForeground(317, notification)
@@ -61,18 +255,223 @@ class HeadphoneMonitorService:Service() {
             stopSelf()
             return
         }
-        worker.start();handler=Handler(worker.looper);scope=CoroutineScope(SupervisorJob()+handler.asCoroutineDispatcher());audio=getSystemService(AUDIO_SERVICE) as AudioManager
-        handler.post { repo=EarStatsRepository.getInstance(this);if(!repo.prefs.settings().backgroundServiceEnabled){stopSelf();return@post};audio.registerAudioDeviceCallback(deviceCallback,handler);if(Build.VERSION.SDK_INT>=26)runCatching { audio.registerAudioPlaybackCallback(playback,handler) }
-            scope.launch { MediaTrackTracker.currentTrack.collect { handler.post { if (scope.isActive) refresh() } } }
-            val filter=IntentFilter().apply { addAction(BluetoothDevice.ACTION_ACL_CONNECTED);addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) };if(Build.VERSION.SDK_INT>=33){registerReceiver(hooks,IntentFilter(ACTION_XPOSED_EVENT),null,handler,Context.RECEIVER_NOT_EXPORTED);registerReceiver(btReceiver,filter,null,handler,Context.RECEIVER_EXPORTED)}else {registerReceiver(hooks,IntentFilter(ACTION_XPOSED_EVENT),null,handler);registerReceiver(btReceiver,filter,null,handler)};refresh() }
+        EarStatsMediaListenerService.requestRebindIfGranted(this)
+        worker.start()
+        handler = Handler(worker.looper)
+        scope = CoroutineScope(SupervisorJob() + handler.asCoroutineDispatcher())
+        audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        handler.post {
+            repo = EarStatsRepository.getInstance(this)
+            if (!repo.prefs.settings().backgroundServiceEnabled) {
+                stopSelf()
+                return@post
+            }
+            sharedPrefs = getSharedPreferences("earstats_prefs", Context.MODE_PRIVATE).also {
+                it.registerOnSharedPreferenceChangeListener(prefListener)
+            }
+            audio.registerAudioDeviceCallback(deviceCallback, handler)
+            if (Build.VERSION.SDK_INT >= 26) runCatching { audio.registerAudioPlaybackCallback(playback, handler) }
+            scope.launch {
+                MediaTrackTracker.currentTrack.collect {
+                    handler.post { if (scope.isActive) refresh() }
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+                addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(hooks, IntentFilter(ACTION_XPOSED_EVENT), null, handler, Context.RECEIVER_NOT_EXPORTED)
+                registerReceiver(btReceiver, filter, null, handler, Context.RECEIVER_EXPORTED)
+            } else {
+                registerReceiver(hooks, IntentFilter(ACTION_XPOSED_EVENT), null, handler)
+                registerReceiver(btReceiver, filter, null, handler)
+            }
+            refresh()
+        }
     }
-    private fun model(id:String,name:String,type:DeviceType,t:Long)=HeadphoneDevice(id,name,null,type,when(type){DeviceType.WIRED->DeviceIconKey.EARPODS;DeviceType.OVER_EAR->DeviceIconKey.OVER_EAR;else->DeviceIconKey.BUDS_CASE},"",t,t)
-    private fun output(t:Long):HeadphoneDevice? {val outputs=audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink && it.type in setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,AudioDeviceInfo.TYPE_BLUETOOTH_SCO,AudioDeviceInfo.TYPE_BLE_HEADSET,AudioDeviceInfo.TYPE_WIRED_HEADSET,AudioDeviceInfo.TYPE_WIRED_HEADPHONES,AudioDeviceInfo.TYPE_USB_HEADSET,AudioDeviceInfo.TYPE_USB_DEVICE) };val route=outputs.firstOrNull() ?: return null;val bt=route.type in setOf(7,8,26);val name=route.productName.toString().ifBlank { if(bt) "蓝牙耳机" else "有线耳机" };val address=if(Build.VERSION.SDK_INT>=28)runCatching { route.address }.getOrNull() else null;return model("audio:${if(bt) "bt" else route.type.toString()}:${address?.takeIf { it.isNotBlank() } ?: name}",name,if(bt) DeviceType.UNKNOWN else DeviceType.WIRED,t) }
-    private fun refresh(stamp:Long=System.currentTimeMillis()){val settings=repo.prefs.settings();if(!settings.backgroundServiceEnabled){stopSelf();return};if(!settings.useXposedSystemCollector){hookDevice=null;hookPackage=null;hookVolume=null;hookPlaying=null;MediaTrackTracker.updateFromXposed(null)};val device=hookDevice ?: output(stamp);val was=currentId;currentId=device?.deviceId;if(was!=null && currentId!=was){hookPlaying=null;hookPackage=null;hookVolume=null};val osPlaying=audio.isMusicActive && playbackMedia!=false;val playing=hookPlaying ?: osPlaying;val pkg=hookPackage
-        val track=if(device!=null && playing && MusicAppClassifier.qualifies(pkg,repo.prefs))pkg.orEmpty() else null;val v=hookVolume ?: AudioVolumeEstimator.percent(audio);if(device!=null || was!=null) repo.sample(device,track,v,AudioVolumeEstimator.estimatedDb(v),if(device?.deviceType==DeviceType.WIRED)null else battery,device?.originalName.orEmpty(),if(hookDevice!=null || hookPlaying!=null)"xposed" else "android",stamp)
-        if(device==null){ticker?.cancel();ticker=null}else if(ticker==null)ticker=scope.launch { while(isActive){delay(15000);bluetooth?.let { battery=readBattery(it) };refresh()} }
+
+    private fun output(t: Long): HeadphoneDevice? {
+        val supportedTypes = setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE
+        )
+        val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .filter { it.isSink && it.type in supportedTypes }
+            .sortedBy { DeviceIdentityResolver.routePriority(it.type) }
+        val route = outputs.firstOrNull() ?: return null
+        val btTypes = setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET
+        )
+        val isBt = route.type in btTypes
+        val isUsb = route.type == AudioDeviceInfo.TYPE_USB_HEADSET || route.type == AudioDeviceInfo.TYPE_USB_DEVICE
+        val rawName = route.productName?.toString().orEmpty().trim()
+        val normalizedName = DeviceIdentityResolver.normalizeBluetoothName(rawName)
+            .ifBlank { if (isBt) "蓝牙耳机" else if (isUsb) "USB-C 耳机" else "有线耳机" }
+
+        // Collect all valid MAC addresses belonging to this physical Bluetooth headset (A2DP + BLE + L/R buds)
+        var vendorInfo = ""
+        var primaryMac: String? = null
+        val routeHasRealName = !DeviceIdentityResolver.isGenericDeviceName(normalizedName)
+        if (isBt && Build.VERSION.SDK_INT >= 28) {
+            for (candidate in outputs) {
+                if (candidate.type !in btTypes) continue
+                val candNorm = DeviceIdentityResolver.normalizeBluetoothName(candidate.productName?.toString())
+                val sameLogicalDevice = candidate === route ||
+                    (routeHasRealName && !DeviceIdentityResolver.isGenericDeviceName(candNorm) &&
+                        candNorm.equals(normalizedName, ignoreCase = true))
+                if (sameLogicalDevice) {
+                    val addr = runCatching { candidate.address }.getOrNull()
+                    if (DeviceIdentityResolver.isValidMac(addr)) {
+                        if (primaryMac == null) primaryMac = addr
+                        vendorInfo = DeviceIdentityResolver.mergeVendorMacs(vendorInfo, addr)
+                    }
+                }
+            }
+            if (allowed()) {
+                val btAddr = runCatching { bluetooth?.address }.getOrNull()
+                val btName = runCatching { bluetooth?.name }.getOrNull()
+                val btNorm = DeviceIdentityResolver.normalizeBluetoothName(btName)
+                val btMatches = routeHasRealName && !DeviceIdentityResolver.isGenericDeviceName(btNorm) &&
+                    btNorm.equals(normalizedName, ignoreCase = true)
+                if (DeviceIdentityResolver.isValidMac(btAddr) && (btMatches || primaryMac == null && !routeHasRealName)) {
+                    if (primaryMac == null) primaryMac = btAddr
+                    vendorInfo = DeviceIdentityResolver.mergeVendorMacs(vendorInfo, btAddr)
+                }
+            }
+        }
+
+        val canonicalId = if (isBt) {
+            DeviceIdentityResolver.canonicalBluetoothId(normalizedName, primaryMac)
+        } else {
+            DeviceIdentityResolver.canonicalWiredId(normalizedName, isUsb)
+        }
+        val (deviceType, iconKey) = DeviceIdentityResolver.inferDeviceTypeAndIcon(normalizedName, isBt, isUsb)
+        return HeadphoneDevice(
+            deviceId = canonicalId,
+            originalName = normalizedName,
+            customName = null,
+            deviceType = deviceType,
+            iconKey = iconKey,
+            vendorInfo = vendorInfo,
+            firstSeenAt = t,
+            lastSeenAt = t
+        )
     }
-    override fun onStartCommand(intent:Intent?,flags:Int,startId:Int)=START_STICKY
-    override fun onBind(intent:Intent?):IBinder?=null
-    override fun onDestroy(){if(::handler.isInitialized) handler.post { scope.cancel();runCatching { unregisterReceiver(btReceiver) };runCatching { unregisterReceiver(hooks) };runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) };if(Build.VERSION.SDK_INT>=26)runCatching { audio.unregisterAudioPlaybackCallback(playback) };if(currentId!=null && ::repo.isInitialized)repo.sample(null,null,0f,0f,null,"","android");worker.quitSafely() };super.onDestroy()}
+
+    private fun refresh(stamp: Long = System.currentTimeMillis()) {
+        val settings = repo.prefs.settings()
+        if (!settings.backgroundServiceEnabled) {
+            stopSelf()
+            return
+        }
+        if (!settings.useXposedSystemCollector) {
+            hookDevice = null
+            hookPackage = null
+            hookVolume = null
+            hookPlaying = null
+            MediaTrackTracker.updateFromXposed(null)
+        }
+        // Belt-and-suspenders active MediaSession poll so song recognition works reliably on HyperOS/Android
+        EarStatsMediaListenerService.pollActiveSessions(this)
+        val audioActive = audio.isMusicActive && playbackMedia != false
+        val currentTrack = MediaTrackTracker.effectiveTrack(audioActive = audioActive)
+        val device = hookDevice ?: output(stamp)
+        val was = currentId
+        currentId = device?.deviceId
+        if (was != null && currentId != was) {
+            hookPlaying = null
+            hookPackage = null
+            hookVolume = null
+        }
+        val osPlaying = audioActive || (currentTrack?.isPlaying == true)
+        val playing = hookPlaying ?: osPlaying
+        val pkg = hookPackage ?: currentTrack?.packageName
+        val trackPkg = if (device != null && playing && MusicAppClassifier.qualifies(pkg, repo.prefs)) {
+            pkg.orEmpty()
+        } else null
+        val qualifiedTrack = currentTrack?.takeIf {
+            device != null && playing && MusicAppClassifier.qualifies(it.packageName, repo.prefs)
+        }
+        val v = hookVolume ?: AudioVolumeEstimator.percent(audio)
+        if (device != null || was != null) {
+            repo.sample(
+                device = device,
+                playingPackage = trackPkg,
+                volume = v,
+                dbLevel = AudioVolumeEstimator.estimatedDb(v),
+                battery = if (device?.deviceType == DeviceType.WIRED) null else battery,
+                route = device?.originalName.orEmpty(),
+                source = if (hookDevice != null || hookPlaying != null) "xposed" else "android",
+                at = stamp,
+                currentTrack = qualifiedTrack,
+                cleanDisconnect = true
+            )
+        }
+        if (device == null) {
+            ticker?.cancel()
+            ticker = null
+        } else if (ticker == null) {
+            ticker = scope.launch {
+                while (isActive) {
+                    delay(15_000L)
+                    bluetooth?.let { battery = readBattery(it) }
+                    refresh()
+                }
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // User swiped the app away from recents: flush checkpoint to disk WITHOUT clearing currentId
+        // or marking headphone unplugged, so real disconnects still register if the service survives,
+        // and process kills still seamlessly resume the same WearSession!
+        if (::handler.isInitialized) {
+            handler.post {
+                if (currentId != null && ::repo.isInitialized) {
+                    repo.checkpointActiveSession()
+                }
+            }
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        if (::handler.isInitialized) {
+            handler.post {
+                scope.cancel()
+                runCatching { sharedPrefs?.unregisterOnSharedPreferenceChangeListener(prefListener) }
+                runCatching { unregisterReceiver(btReceiver) }
+                runCatching { unregisterReceiver(hooks) }
+                runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) }
+                if (Build.VERSION.SDK_INT >= 26) runCatching { audio.unregisterAudioPlaybackCallback(playback) }
+                // Service destroyed by system/kill — preserve session continuity rather than fragmenting records
+                if (currentId != null && ::repo.isInitialized) {
+                    repo.sample(
+                        device = null,
+                        playingPackage = null,
+                        volume = 0f,
+                        dbLevel = 0f,
+                        battery = null,
+                        route = "",
+                        source = "android",
+                        cleanDisconnect = false
+                    )
+                }
+                worker.quitSafely()
+            }
+        }
+        super.onDestroy()
+    }
 }

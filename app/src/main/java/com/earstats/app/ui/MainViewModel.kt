@@ -22,7 +22,8 @@ data class MainUiState(val settings: AppSettingsState, val selectedTab: Int = 0,
     val deviceDetailPeriod: StatsPeriod = StatsPeriod.WEEK,
     val deviceDetailOffset: Int = 0,
     val deviceDetailMetricMode: MetricMode = MetricMode.WEAR,
-    val devicePeriodDetailStats: DevicePeriodDetailStats? = null)
+    val devicePeriodDetailStats: DevicePeriodDetailStats? = null,
+    val storageBytes: Long = 0L)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = viewModelScope.async(Dispatchers.IO) { EarStatsRepository.getInstance(application) }
@@ -45,7 +46,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 moodSummary=r.moodSummary(), allDevices=r.devices(), deviceDetailStats=q.id?.let(stats::deviceDetailStats),
                 devicesMetricMode=q.devicesMode, devicesOverview=stats.deviceOverviewStats(),
                 deviceDetailPeriod=q.detailPeriod, deviceDetailOffset=q.detailOffset, deviceDetailMetricMode=q.detailMode,
-                devicePeriodDetailStats=q.id?.let { stats.devicePeriodDetailStats(it, q.detailPeriod, q.detailMode, q.detailOffset) })
+                devicePeriodDetailStats=q.id?.let { stats.devicePeriodDetailStats(it, q.detailPeriod, q.detailMode, q.detailOffset) },
+                storageBytes=r.currentStorageBytes())
         })
     }.flowOn(Dispatchers.IO)
     val uiState: StateFlow<MainUiState> = snapshots.onStart { emit(initial) }.combine(tab) { s,t -> s.copy(selectedTab=t) }
@@ -126,6 +128,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun completeOnboarding() = setting { copy(onboardingCompleted = true) }
     fun restartOnboarding() = setting { copy(onboardingCompleted = false) }
     fun refreshNow() { refresh.update { it+1 } }
+    fun compactStorage(onResult: (Result<StorageMaintenanceResult>) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching {
+                writeLock.withLock {
+                    withContext(Dispatchers.IO) { repo.await().compactStorageNow() }
+                }
+            }
+            onResult(result)
+        }
+    }
     fun exportDeviceSummaryText(deviceId: String): String {
         val stats = uiState.value.devicePeriodDetailStats?.takeIf { it.device.deviceId == deviceId }
             ?: return "EarStats · 暂无设备统计"

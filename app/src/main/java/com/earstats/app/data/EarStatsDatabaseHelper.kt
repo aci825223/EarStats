@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.File
 
 class EarStatsDatabaseHelper(context: Context): SQLiteOpenHelper(context,"earstats.db",null,4) {
     init { setWriteAheadLoggingEnabled(true) }
@@ -74,8 +75,10 @@ class EarStatsDatabaseHelper(context: Context): SQLiteOpenHelper(context,"earsta
             c.getString(c.getColumnIndexOrThrow("accent_color")), c.getString(c.getColumnIndexOrThrow("photo_path"))
         )
     }
-    fun wearSessions(includeDemo:Boolean=true) = rows("wear_sessions",includeDemo) { c -> WearSession(c.getLong(0),c.getString(1),c.getLong(2),c.getLong(3),c.getLong(4),c.getFloat(5),c.getFloat(6),c.getString(7),c.getInt(8)!=0) }
-    fun musicSessions(includeDemo:Boolean=true) = rows("music_sessions",includeDemo) { c -> MusicSession(c.getLong(0),c.getString(1),if(c.isNull(9)) null else c.getLong(9),c.getString(10),c.getString(11),c.getLong(2),c.getLong(3),c.getLong(4),c.getFloat(5),c.getFloat(6),c.getString(7),c.getInt(8)!=0) }
+    private fun readWear(c: Cursor) = WearSession(c.getLong(0),c.getString(1),c.getLong(2),c.getLong(3),c.getLong(4),c.getFloat(5),c.getFloat(6),c.getString(7),c.getInt(8)!=0)
+    private fun readMusic(c: Cursor) = MusicSession(c.getLong(0),c.getString(1),if(c.isNull(9)) null else c.getLong(9),c.getString(10),c.getString(11),c.getLong(2),c.getLong(3),c.getLong(4),c.getFloat(5),c.getFloat(6),c.getString(7),c.getInt(8)!=0)
+    fun wearSessions(includeDemo: Boolean = true) = rows("wear_sessions", includeDemo, ::readWear)
+    fun musicSessions(includeDemo: Boolean = true) = rows("music_sessions", includeDemo, ::readMusic)
     fun trackPlays(includeDemo:Boolean=true) = rows("track_plays",includeDemo) { c -> TrackPlay(c.getLong(0),c.getString(1),if(c.isNull(2)) null else c.getLong(2),c.getString(3),c.getString(4),c.getString(5),c.getString(6),c.getLong(7),c.getLong(8),c.getLong(9),c.getInt(10)!=0) }
     fun saveTrackPlay(t:TrackPlay):Long { val v=ContentValues().apply { put("device_id",t.deviceId);put("wear_id",t.wearSessionId);put("package_name",t.packageName);put("title",t.title);put("artist",t.artist);put("album",t.album);put("start_time",t.startTime);put("end_time",t.endTime);put("duration_ms",t.durationMs);put("is_demo",t.isDemo) }; if(t.id<=0) return writableDatabase.insertOrThrow("track_plays",null,v);check(writableDatabase.update("track_plays",v,"id=?",arrayOf(t.id.toString()))==1);return t.id }
     fun deleteTrackPlay(id:Long)=writableDatabase.delete("track_plays","id=?",arrayOf(id.toString()))
@@ -105,4 +108,181 @@ class EarStatsDatabaseHelper(context: Context): SQLiteOpenHelper(context,"earsta
     fun deleteDevice(id:String)=writableDatabase.delete("devices","device_id=?",arrayOf(id))
     fun deleteWear(id:Long)=writableDatabase.delete("wear_sessions","id=?",arrayOf(id.toString()))
     fun deleteMusic(id:Long)=writableDatabase.delete("music_sessions","id=?",arrayOf(id.toString()))
+
+    fun latestWearSession(deviceId: String, includeDemo: Boolean = false): WearSession? =
+        readableDatabase.rawQuery(
+            "SELECT * FROM wear_sessions WHERE device_id=?" + (if (includeDemo) "" else " AND is_demo=0") +
+                " ORDER BY start_time DESC,id DESC LIMIT 1", arrayOf(deviceId)
+        ).use { if (it.moveToFirst()) readWear(it) else null }
+
+    fun latestAnyWearSession(includeDemo: Boolean = false): WearSession? =
+        readableDatabase.rawQuery(
+            "SELECT * FROM wear_sessions" + (if (includeDemo) "" else " WHERE is_demo=0") +
+                " ORDER BY end_time DESC,start_time DESC,id DESC LIMIT 1", null
+        ).use { if (it.moveToFirst()) readWear(it) else null }
+
+    fun latestMusicSession(wearSessionId: Long): MusicSession? =
+        readableDatabase.rawQuery(
+            "SELECT * FROM music_sessions WHERE wear_id=? ORDER BY start_time DESC,id DESC LIMIT 1",
+            arrayOf(wearSessionId.toString())
+        ).use { if (it.moveToFirst()) readMusic(it) else null }
+
+    fun mergeDuplicateDevice(primaryId: String, duplicateId: String) {
+        if (primaryId == duplicateId) return
+        transaction {
+            val devices = devices(false)
+            val primary = devices.firstOrNull { it.deviceId == primaryId } ?: return@transaction
+            val duplicate = devices.firstOrNull { it.deviceId == duplicateId } ?: return@transaction
+            val betterName = DeviceIdentityResolver.isGenericDeviceName(
+                DeviceIdentityResolver.normalizeBluetoothName(primary.originalName)
+            ) && !DeviceIdentityResolver.isGenericDeviceName(
+                DeviceIdentityResolver.normalizeBluetoothName(duplicate.originalName)
+            )
+            saveDevice(primary.copy(
+                originalName = if (betterName) duplicate.originalName else primary.originalName,
+                firstSeenAt = minOf(primary.firstSeenAt, duplicate.firstSeenAt),
+                lastSeenAt = maxOf(primary.lastSeenAt, duplicate.lastSeenAt),
+                customName = primary.customName?.takeIf { it.isNotBlank() } ?: duplicate.customName,
+                accentColorHex = primary.accentColorHex?.takeIf { it.isNotBlank() } ?: duplicate.accentColorHex,
+                customPhotoPath = primary.customPhotoPath?.takeIf { it.isNotBlank() } ?: duplicate.customPhotoPath,
+                vendorInfo = DeviceIdentityResolver.combinedMacs(primary, duplicate)
+            ))
+            val values = ContentValues().apply { put("device_id", primaryId) }
+            for (table in listOf("wear_sessions", "music_sessions", "track_plays")) {
+                writableDatabase.update(table, values, "device_id=?", arrayOf(duplicateId))
+            }
+            check(deleteDevice(duplicateId) == 1)
+        }
+    }
+
+    private val noPlayback = """
+        NOT EXISTS (SELECT 1 FROM music_sessions WHERE wear_id=wear_sessions.id)
+        AND NOT EXISTS (SELECT 1 FROM track_plays WHERE wear_id=wear_sessions.id)
+    """.trimIndent()
+
+    internal fun pruneShortWear(id: Long) = writableDatabase.delete(
+        "wear_sessions", "id=? AND is_demo=0 AND duration_ms<10000 AND $noPlayback", arrayOf(id.toString())
+    )
+
+    fun compactFragmentedSessions(maxGapMs: Long = 120_000L, minNoiseDurationMs: Long = 10_000L): Int =
+        compactSessions(null, null, maxGapMs, minNoiseDurationMs).count
+
+    internal data class Compaction(val count: Int, val wearId: Long?, val musicId: Long?)
+
+    // Keep a pending restart or an in-memory checkpoint attached to its surviving row.
+    internal fun compactSessions(
+        protectedWearId: Long?, activeMusicId: Long?,
+        maxGapMs: Long = 120_000L, minNoiseDurationMs: Long = 10_000L
+    ): Compaction = transaction {
+        val wearGroups = mergeGroups(false, maxGapMs)
+        val wearId = applyGroups("wear_sessions", wearGroups, protectedWearId)
+        val musicGroups = mergeGroups(true, 60_000L)
+        val musicId = applyGroups("music_sessions", musicGroups, activeMusicId)
+        val removed = writableDatabase.delete(
+            "wear_sessions",
+            "is_demo=0 AND id<>? AND duration_ms<? AND end_time<? AND $noPlayback",
+            arrayOf((wearId ?: 0L).toString(), minNoiseDurationMs.toString(), (System.currentTimeMillis() - 300_000L).toString())
+        )
+        Compaction(removed + wearGroups.sumOf { it.duplicates.size } + musicGroups.sumOf { it.duplicates.size }, wearId, musicId)
+    }
+
+    internal fun wearById(id: Long): WearSession? = readableDatabase.rawQuery(
+        "SELECT * FROM wear_sessions WHERE id=?", arrayOf(id.toString())
+    ).use { if (it.moveToFirst()) readWear(it) else null }
+
+    internal fun musicById(id: Long): MusicSession? = readableDatabase.rawQuery(
+        "SELECT * FROM music_sessions WHERE id=?", arrayOf(id.toString())
+    ).use { if (it.moveToFirst()) readMusic(it) else null }
+
+    // Finish reading before changing the table. A refilled Android CursorWindow must see stable offsets.
+    private fun mergeGroups(music: Boolean, maxGapMs: Long): List<SessionGroup> {
+        val sql = if (music) {
+            """SELECT id,wear_id,start_time,end_time,duration_ms,volume,db,package_name
+                FROM music_sessions WHERE is_demo=0 AND wear_id IS NOT NULL ORDER BY wear_id,start_time,id"""
+        } else {
+            // Order globally by start_time so two sessions of device A never merge across an intervening session of device B.
+            """SELECT id,device_id,start_time,end_time,duration_ms,volume,db,NULL
+                FROM wear_sessions WHERE is_demo=0 ORDER BY start_time,id"""
+        }
+        return readableDatabase.rawQuery(sql, null).use { c ->
+            buildList {
+                var previous: SessionGroup? = null
+                while (c.moveToNext()) {
+                    val next = SessionGroup(c.getLong(0), c.getString(1), c.getLong(2), c.getLong(3),
+                        c.getLong(4), c.getFloat(5), c.getFloat(6), c.getString(7))
+                    val group = previous
+                    if (group == null || !group.merge(next, maxGapMs)) {
+                        previous = next
+                    } else if (group.duplicates.size == 1) {
+                        add(group)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyGroups(table: String, groups: List<SessionGroup>, activeId: Long?): Long? {
+        var survivor = activeId
+        for (group in groups) {
+            save(table, group.id, ContentValues().apply {
+                put("end_time", group.end)
+                put("duration_ms", group.end - group.start)
+                put("volume", group.volume)
+                put("db", group.db)
+            })
+            if (activeId != null && activeId in group.duplicates) survivor = group.id
+            for (ids in group.duplicates.chunked(500)) {
+                val clause = ids.joinToString(",", "IN (", ")") { "?" }
+                val args = ids.map { it.toString() }.toTypedArray()
+                if (table == "wear_sessions") {
+                    val parent = ContentValues().apply { put("wear_id", group.id) }
+                    for (child in listOf("music_sessions", "track_plays")) {
+                        writableDatabase.update(child, parent, "wear_id $clause", args)
+                    }
+                }
+                check(writableDatabase.delete(table, "id $clause", args) == ids.size)
+            }
+        }
+        return survivor
+    }
+
+    internal fun databaseBytes(): Long {
+        val path = readableDatabase.path
+        return listOf("", "-wal", "-shm").sumOf { File(path + it).length() }
+    }
+
+    fun checkpointAndCompactDb(): Long {
+        val db = writableDatabase
+        if (db.inTransaction()) return databaseBytes()
+        fun tryCheckpoint() {
+            runCatching {
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+            }
+        }
+        tryCheckpoint()
+        runCatching { db.execSQL("VACUUM") }
+        tryCheckpoint()
+        return databaseBytes()
+    }
+}
+
+internal class SessionGroup(
+    val id: Long, private val parent: String, val start: Long, var end: Long,
+    private var weight: Long, var volume: Float, var db: Float, private val pkg: String?
+) {
+    val duplicates = mutableListOf<Long>()
+
+    fun merge(next: SessionGroup, maxGapMs: Long): Boolean {
+        if (next.parent != parent || next.pkg != pkg || next.start < start || next.start - end > maxGapMs) return false
+        // Gaps count toward the timer but carry no volume samples.
+        val total = weight + next.weight
+        if (total > 0) {
+            volume = ((volume.toDouble() * weight + next.volume.toDouble() * next.weight) / total).toFloat()
+            db = ((db.toDouble() * weight + next.db.toDouble() * next.weight) / total).toFloat()
+        }
+        weight = total
+        end = maxOf(end, next.end)
+        duplicates.add(next.id)
+        return true
+    }
 }

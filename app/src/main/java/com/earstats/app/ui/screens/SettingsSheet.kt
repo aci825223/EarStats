@@ -1,5 +1,6 @@
 package com.earstats.app.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +19,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.earstats.app.tracking.EarStatsMediaListenerService
 import androidx.compose.ui.Alignment
@@ -55,6 +60,8 @@ fun SettingsSheet(
 ) {
     val context = LocalContext.current
     val accessGranted = remember(context, permissionVersion) { EarStatsMediaListenerService.isAccessGranted(context) }
+    val uiState by vm.uiState.collectAsState()
+    var compacting by remember { mutableStateOf(false) }
     val c = LocalEarStatsColors.current
     val glassBackdrop = LocalGlassBackdrop.current
     val embedded = onDismiss == null
@@ -241,6 +248,59 @@ fun SettingsSheet(
                     onClick = {
                         onDismiss?.invoke()
                         vm.restartOnboarding()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            MatteCard(Modifier.fillMaxWidth()) {
+                SectionLabel("存储与记录维护")
+                val sizeLabel = remember(uiState.storageBytes) {
+                    val b = uiState.storageBytes
+                    when {
+                        b >= 1024L * 1024L -> String.format(Locale.ROOT, "%.2f MB", b / (1024.0 * 1024.0))
+                        b >= 1024L -> String.format(Locale.ROOT, "%.1f KB", b / 1024.0)
+                        else -> "$b B"
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("数据与缓存占用", fontWeight = FontWeight.Medium)
+                        Text(
+                            "支持自动续接被杀后台中断的会话，并合并左右耳/多协议重复设备",
+                            color = c.textSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Text(
+                        sizeLabel,
+                        color = c.musicAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                LiquidGlassPillButton(
+                    text = if (compacting) "正在整理数据库..." else "整理重复设备与碎片记录",
+                    onClick = {
+                        if (!compacting) {
+                            compacting = true
+                            vm.compactStorage { outcome ->
+                                compacting = false
+                                outcome.onSuccess { res ->
+                                    val kb = (res.dbBytesAfter / 1024.0)
+                                    val summary = "已合并 ${res.mergedDevices} 个重复设备、${res.mergedSessions} 条碎片记录" +
+                                        (if (res.prunedPhotos > 0) "、清理 ${res.prunedPhotos} 张冗余图" else "") +
+                                        String.format(Locale.ROOT, "，数据库 %.1f KB", kb)
+                                    Toast.makeText(context, summary, Toast.LENGTH_LONG).show()
+                                }.onFailure {
+                                    Toast.makeText(context, "整理失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 )

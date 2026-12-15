@@ -60,6 +60,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.earstats.app.data.DevicePeriodDetailStats
 import com.earstats.app.data.MetricMode
+import com.earstats.app.tracking.EarStatsMediaListenerService
 import com.earstats.app.ui.MainViewModel
 import com.earstats.app.ui.components.AmbientObsidianBackdrop
 import com.earstats.app.ui.components.DeviceAccentPalette
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         permissionVersion++
+        EarStatsMediaListenerService.requestRebindIfGranted(applicationContext)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
