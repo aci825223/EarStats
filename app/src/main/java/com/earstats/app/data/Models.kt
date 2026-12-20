@@ -105,4 +105,17 @@ data class HourlyBucket(val hour: Int, val durationMs: Long, val fractionOfPeak:
 data class WeekdayBucket(val dayOfWeek: Int, val label: String, val durationMs: Long, val fractionOfPeak: Float)
 data class PeriodStats(val period: StatsPeriod, val periodLabel: String, val metricMode: MetricMode, val totalDurationMs: Long, val deltaVsPreviousMs: Long?, val deltaLabel: String, val barPoints: List<BarChartPoint>, val recordedDayAvgMs: Long, val recordedDaysCount: Int, val totalDaysInPeriod: Int, val miniDailyBars: List<Float>, val deviceRanks: List<DeviceUsageRank>, val avgVolumeDb: Float, val volumeTrend: List<VolumeTrendPoint>, val safeVolumeMs: Long, val validVolumeMs: Long, val safeVolumePercent: Float, val heatmapYears: List<Int>, val heatmapCells: List<HeatmapCell>, val totalRecordedDaysAllTime: Int, val longestStreakAllTime: Int, val hourlyBuckets: List<HourlyBucket>, val peakHour: Int, val peakPeriodLabel: String, val peakPeriodSharePercent: Int, val weekdayBuckets: List<WeekdayBucket>, val peakWeekdayLabel: String, val topTracks: List<TopTrackStat> = emptyList(), val topArtists: List<TopArtistStat> = emptyList(), val totalTrackPlays: Int = 0)
 data class DeviceDetailStats(val device: HeadphoneDevice, val totalWearMs: Long, val totalMusicMs: Long, val shareOfAllWearPercent: Float, val shareOfAllMusicPercent: Float, val activeDateRangeLabel: String, val recordedDaysCount: Int, val sessionCount: Int, val avgSessionMs: Long, val longestSessionMs: Long, val avgVolumeDb: Float, val firstUsedDate: String, val firstUsedDurationMs: Long, val lastUsedDate: String, val lastUsedDurationMs: Long, val last30DaysTrend: List<BarChartPoint>, val recentSessions: List<TodaySessionItem>, val topTrack: TopTrackStat? = null, val recentTracks: List<TrackPlay> = emptyList())
-data class AppSettingsState(val showInSystemSettings: Boolean, val settingsMountTarget: SettingsMountTarget, val hideLauncherIcon: Boolean, val themeMode: ThemeMode, val useXposedSystemCollector: Boolean, val backgroundServiceEnabled: Boolean, val trackAllMediaAsMusic: Boolean, val demoModeEnabled: Boolean = false, val animationSpeed: Float = 0.75f, val onboardingCompleted: Boolean = false)
+data class AppSettingsState(
+    val showInSystemSettings: Boolean,
+    val settingsMountTarget: SettingsMountTarget,
+    val hideLauncherIcon: Boolean,
+    val themeMode: ThemeMode,
+    val useXposedSystemCollector: Boolean,
+    val backgroundServiceEnabled: Boolean,
+    val trackAllMediaAsMusic: Boolean,
+    val demoModeEnabled: Boolean = false,
+    val animationSpeed: Float = 0.75f,
+    val onboardingCompleted: Boolean = false,
+    val liveNotificationRichStyle: Boolean = true,
+    val earRestIntervalMinutes: Int = 0
+)

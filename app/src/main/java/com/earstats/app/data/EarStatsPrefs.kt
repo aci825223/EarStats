@@ -1,6 +1,7 @@
 package com.earstats.app.data
 
 import android.content.Context
+import com.earstats.app.features.NightDriftCandidate
 
 class EarStatsPrefs(context: Context) {
     private val p = context.getSharedPreferences("earstats_prefs", Context.MODE_PRIVATE)
@@ -35,6 +36,54 @@ class EarStatsPrefs(context: Context) {
         get() = p.getBoolean("active_session_clean_disconnect", true)
         set(value) { p.edit().putBoolean("active_session_clean_disconnect", value).apply() }
 
+    var earRestSnoozeUntilMs: Long
+        get() = p.getLong("ear_rest_snooze_until_ms", 0L)
+        set(value) { p.edit().putLong("ear_rest_snooze_until_ms", value).apply() }
+
+    var earRestDismissedSessionStartMs: Long
+        get() = p.getLong("ear_rest_dismissed_session_start_ms", 0L)
+        set(value) { p.edit().putLong("ear_rest_dismissed_session_start_ms", value).apply() }
+
+    fun saveNightDriftCandidate(candidate: NightDriftCandidate) {
+        p.edit()
+            .putLong("nd_wear_id", candidate.wearSessionId)
+            .putString("nd_device_id", candidate.deviceId)
+            .putString("nd_device_name", candidate.deviceName)
+            .putLong("nd_start_ms", candidate.sessionStartMs)
+            .putLong("nd_docked_ms", candidate.dockedAtMs)
+            .putLong("nd_detected_ms", candidate.detectedAtMs)
+            .putLong("nd_duration_ms", candidate.nightDurationMs)
+            .putInt("nd_track_count", candidate.trackCount)
+            .apply()
+    }
+
+    fun loadNightDriftCandidate(): NightDriftCandidate? {
+        val id = p.getLong("nd_wear_id", 0L)
+        if (id <= 0L) return null
+        val devId = p.getString("nd_device_id", null) ?: return null
+        val devName = p.getString("nd_device_name", null) ?: return null
+        val start = p.getLong("nd_start_ms", 0L)
+        val docked = p.getLong("nd_docked_ms", 0L)
+        val detected = p.getLong("nd_detected_ms", 0L)
+        val duration = p.getLong("nd_duration_ms", 0L)
+        val tracks = p.getInt("nd_track_count", 0)
+        if (start <= 0L || docked < start) return null
+        return NightDriftCandidate(id, devId, devName, start, docked, detected, duration, tracks)
+    }
+
+    fun clearNightDriftCandidate() {
+        p.edit()
+            .remove("nd_wear_id")
+            .remove("nd_device_id")
+            .remove("nd_device_name")
+            .remove("nd_start_ms")
+            .remove("nd_docked_ms")
+            .remove("nd_detected_ms")
+            .remove("nd_duration_ms")
+            .remove("nd_track_count")
+            .apply()
+    }
+
     internal fun saveSessionCheckpoint(wear: WearSession?, at: Long, clean: Boolean) {
         p.edit().apply {
             if (wear != null) {
@@ -52,6 +101,34 @@ class EarStatsPrefs(context: Context) {
     var todaySummarySubtitle: String
         get() = p.getString("today_summary_subtitle", "今日佩戴 0min · 听歌 0min").orEmpty()
         set(value) { p.edit().putString("today_summary_subtitle", value).apply() }
-    fun settings() = AppSettingsState(p.getBoolean("show_in_system_settings",true), SettingsMountTarget.values().find { it.name == p.getString("settings_mount_target","BOTH") } ?: SettingsMountTarget.BOTH, p.getBoolean("hide_launcher_icon",false), ThemeMode.values().find { it.name == p.getString("theme_mode","SYSTEM") } ?: ThemeMode.SYSTEM, p.getBoolean("use_xposed_system_collector",true), p.getBoolean("background_service_enabled",true), p.getBoolean("track_all_media_as_music",false), p.getBoolean("demo_mode_enabled",false), p.getFloat("animation_speed",0.75f).coerceIn(0.4f,1.5f), p.getBoolean("onboarding_completed",false))
-    fun save(s: AppSettingsState) { p.edit().putBoolean("show_in_system_settings",s.showInSystemSettings).putString("settings_mount_target",s.settingsMountTarget.name).putBoolean("hide_launcher_icon",s.hideLauncherIcon).putString("theme_mode",s.themeMode.name).putBoolean("use_xposed_system_collector",s.useXposedSystemCollector).putBoolean("background_service_enabled",s.backgroundServiceEnabled).putBoolean("track_all_media_as_music",s.trackAllMediaAsMusic).putBoolean("demo_mode_enabled",s.demoModeEnabled).putFloat("animation_speed",s.animationSpeed.coerceIn(0.4f,1.5f)).putBoolean("onboarding_completed",s.onboardingCompleted).apply() }
+    fun settings() = AppSettingsState(
+        showInSystemSettings = p.getBoolean("show_in_system_settings", true),
+        settingsMountTarget = SettingsMountTarget.values().find { it.name == p.getString("settings_mount_target", "BOTH") } ?: SettingsMountTarget.BOTH,
+        hideLauncherIcon = p.getBoolean("hide_launcher_icon", false),
+        themeMode = ThemeMode.values().find { it.name == p.getString("theme_mode", "SYSTEM") } ?: ThemeMode.SYSTEM,
+        useXposedSystemCollector = p.getBoolean("use_xposed_system_collector", true),
+        backgroundServiceEnabled = p.getBoolean("background_service_enabled", true),
+        trackAllMediaAsMusic = p.getBoolean("track_all_media_as_music", false),
+        demoModeEnabled = p.getBoolean("demo_mode_enabled", false),
+        animationSpeed = p.getFloat("animation_speed", 0.75f).coerceIn(0.4f, 1.5f),
+        onboardingCompleted = p.getBoolean("onboarding_completed", false),
+        liveNotificationRichStyle = p.getBoolean("live_notification_rich_style", true),
+        earRestIntervalMinutes = p.getInt("ear_rest_interval_minutes", 0).let { if (it in setOf(0, 45, 60, 90)) it else 0 }
+    )
+    fun save(s: AppSettingsState) {
+        p.edit()
+            .putBoolean("show_in_system_settings", s.showInSystemSettings)
+            .putString("settings_mount_target", s.settingsMountTarget.name)
+            .putBoolean("hide_launcher_icon", s.hideLauncherIcon)
+            .putString("theme_mode", s.themeMode.name)
+            .putBoolean("use_xposed_system_collector", s.useXposedSystemCollector)
+            .putBoolean("background_service_enabled", s.backgroundServiceEnabled)
+            .putBoolean("track_all_media_as_music", s.trackAllMediaAsMusic)
+            .putBoolean("demo_mode_enabled", s.demoModeEnabled)
+            .putFloat("animation_speed", s.animationSpeed.coerceIn(0.4f, 1.5f))
+            .putBoolean("onboarding_completed", s.onboardingCompleted)
+            .putBoolean("live_notification_rich_style", s.liveNotificationRichStyle)
+            .putInt("ear_rest_interval_minutes", s.earRestIntervalMinutes)
+            .apply()
+    }
 }

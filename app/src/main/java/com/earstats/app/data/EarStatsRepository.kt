@@ -4,6 +4,9 @@ import android.content.*
 import android.content.pm.PackageManager
 import kotlinx.coroutines.flow.*
 import com.earstats.app.diagnostics.DiagLog
+import com.earstats.app.features.EarEcho
+import com.earstats.app.features.EarEchoEngine
+import com.earstats.app.features.NightDriftCandidate
 import com.earstats.app.tracking.MusicAppClassifier
 import java.time.*
 import java.io.File
@@ -171,6 +174,82 @@ class EarStatsRepository private constructor(private val context:Context) {
         prefs.todaySummarySubtitle="今日佩戴 ${fmt(w)} · 听歌 ${fmt(m)}" }
     private fun changed(){ subtitle();ticks.value++ }
     @Synchronized fun devices()=db.devices(prefs.settings().demoModeEnabled)
+    @Synchronized fun currentWearSessionId(): Long = wear?.id ?: 0L
+    @Synchronized fun currentSessionTrackCount(): Int {
+        val wid = wear?.id ?: return 0
+        val count = db.trackPlays(false).count { it.wearSessionId == wid }
+        val extra = if (activePlay?.wearSessionId == wid && activePlay?.id == 0L) 1 else 0
+        return count + extra
+    }
+
+    @Synchronized fun recentTracks(deviceId: String? = null, limit: Int = 8): List<TrackPlay> {
+        val demo = prefs.settings().demoModeEnabled
+        val all = (db.trackPlays(demo).filterNot { it.id == activePlay?.id } + listOfNotNull(activePlay))
+            .filter { it.title.isNotBlank() }
+            .sortedByDescending { it.endTime }
+        val filtered = if (!deviceId.isNullOrBlank()) {
+            all.filter { it.deviceId == deviceId }.ifEmpty { all }
+        } else all
+        return filtered.take(limit)
+    }
+
+    @Synchronized fun earEchoForToday(): EarEcho? {
+        val demo = prefs.settings().demoModeEnabled
+        return EarEchoEngine.echoForToday(
+            devices = db.devices(demo),
+            wearSessions = db.wearSessions(demo),
+            tracks = db.trackPlays(demo)
+        )
+    }
+
+    @Synchronized fun recordNightDriftCandidate(candidate: NightDriftCandidate) {
+        prefs.saveNightDriftCandidate(candidate)
+        DiagLog.log("NightDrift", "recorded candidate wearId=${candidate.wearSessionId} docked=${candidate.dockedAtMs}")
+        changed()
+    }
+
+    @Synchronized fun nightDriftCandidate(): NightDriftCandidate? {
+        val c = prefs.loadNightDriftCandidate() ?: return null
+        val row = db.wearById(c.wearSessionId)
+        if (row == null || row.endTime <= c.dockedAtMs + 60_000L) {
+            // Already trimmed or negligible difference
+            if (row == null) prefs.clearNightDriftCandidate()
+            return null
+        }
+        return c
+    }
+
+    @Synchronized fun confirmNightDriftDock(candidate: NightDriftCandidate): Boolean {
+        val row = db.wearById(candidate.wearSessionId) ?: run {
+            prefs.clearNightDriftCandidate()
+            changed()
+            return false
+        }
+        val clampedEnd = candidate.dockedAtMs.coerceIn(row.startTime, row.endTime)
+        val trimmed = row.copy(endTime = clampedEnd, durationMs = (clampedEnd - row.startTime).coerceAtLeast(0L))
+        db.transaction {
+            db.saveWear(trimmed)
+            db.musicSessions(false)
+                .filter { it.wearSessionId == row.id && it.endTime > clampedEnd }
+                .forEach { m ->
+                    val newStart = m.startTime.coerceAtMost(clampedEnd)
+                    db.saveMusic(m.copy(startTime = newStart, endTime = clampedEnd, durationMs = (clampedEnd - newStart).coerceAtLeast(0L)))
+                }
+        }
+        if (wear?.id == row.id) {
+            wear = trimmed
+            live.value = live.value.copy(wearStartTime = trimmed.startTime)
+        }
+        prefs.clearNightDriftCandidate()
+        DiagLog.log("NightDrift", "confirmed dock wearId=${row.id} trimmedTo=$clampedEnd")
+        changed()
+        return true
+    }
+
+    @Synchronized fun dismissNightDriftCandidate() {
+        prefs.clearNightDriftCandidate()
+        changed()
+    }
     @Synchronized fun analytics():StatsAggregator { val demo=prefs.settings().demoModeEnabled;val w=wear;val m=music;return StatsAggregator(devices(),db.wearSessions(demo).filterNot { it.id==w?.id }+listOfNotNull(w),db.musicSessions(demo).filterNot { it.id==m?.id }+listOfNotNull(m),tracks=db.trackPlays(demo).filterNot { it.id==activePlay?.id }+listOfNotNull(activePlay)) }
     @Synchronized fun moodSummary(): MoodSummary = analytics().moodSummary(activeState.value, db.moodEntries())
 

@@ -65,6 +65,7 @@ import com.earstats.app.data.DevicePeriodDetailStats
 import com.earstats.app.data.MetricMode
 import com.earstats.app.diagnostics.GitHubIssuePayload
 import com.earstats.app.tracking.EarStatsMediaListenerService
+import com.earstats.app.tracking.LiveNotificationRenderer
 import com.earstats.app.ui.MainViewModel
 import com.earstats.app.ui.components.AmbientObsidianBackdrop
 import com.earstats.app.ui.components.DeviceAccentPalette
@@ -74,6 +75,7 @@ import com.earstats.app.ui.components.GooeyPopupHostOverlay
 import com.earstats.app.ui.components.LocalGlassBackdrop
 import com.earstats.app.ui.components.LocalGooeyPopupHost
 import com.earstats.app.ui.components.LocalRecordTapSource
+import com.earstats.app.ui.components.RecentTracksDialog
 import com.earstats.app.ui.components.TapSourceBounds
 import com.earstats.app.ui.components.rememberGooeyPopupHostState
 import com.earstats.app.ui.screens.BugReportScreen
@@ -94,6 +96,7 @@ import kotlin.math.pow
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<MainViewModel>()
     private var fromSettings by mutableStateOf(false)
+    private var showRecentTracks by mutableStateOf(false)
     private var permissionVersion by mutableIntStateOf(0)
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         permissionVersion++
@@ -113,7 +116,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        fromSettings = intent.getBooleanExtra("from_system_settings", false)
+        handleLaunchIntent(intent)
         setContent {
             val uiState by vm.uiState.collectAsStateWithLifecycle()
             EarStatsTheme(uiState.settings.themeMode) {
@@ -313,8 +316,24 @@ class MainActivity : ComponentActivity() {
                                     ) { tab ->
                                         when (tab) {
                                             0 -> TodayScreen(
-                                                uiState, vm::openDeviceDetail, ::shareReport, page,
-                                                permissionVersion, onSelectMood = vm::selectMood
+                                                uiState = uiState,
+                                                onOpenDevice = vm::openDeviceDetail,
+                                                onShareSummary = ::shareReport,
+                                                modifier = page,
+                                                permissionVersion = permissionVersion,
+                                                onSelectMood = vm::selectMood,
+                                                onOpenRecentTracks = { showRecentTracks = true },
+                                                onShareVinylPoster = ::shareVinylPosterFile,
+                                                onConfirmNightDrift = { candidate ->
+                                                    vm.confirmNightDrift(candidate) { ok ->
+                                                        message(if (ok) "已按靠岸时间温柔收尾" else "记录无需调整")
+                                                    }
+                                                },
+                                                onDismissNightDrift = {
+                                                    vm.dismissNightDrift()
+                                                    message("已保留完整佩戴记录")
+                                                },
+                                                onToast = ::message
                                             )
                                             1 -> StatsScreen(
                                                 uiState, vm::setMetricMode, vm::setPeriod,
@@ -471,6 +490,20 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
+                        if (showRecentTracks) {
+                            CompositionLocalProvider(LocalGlassBackdrop provides mainBackdrop) {
+                                RecentTracksDialog(
+                                    tracks = uiState.recentTracks,
+                                    activeDeviceName = uiState.activeState.device?.displayName,
+                                    onCopyTrack = { text ->
+                                        copyToClipboard("刚才那首", text)
+                                        message("已复制：$text")
+                                    },
+                                    onDismiss = { showRecentTracks = false }
+                                )
+                            }
+                        }
+
                         // First-install Liquid Glass Onboarding Wizard (circularly contracts away on finish)
                         if (needsOnboarding || onboardingP > 0.004f) {
                             val center = onboardingExitCenter ?: Offset(rootW / 2f, rootH * 0.88f)
@@ -522,7 +555,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent) {
         fromSettings = intent.getBooleanExtra("from_system_settings", false)
+        if (intent.getBooleanExtra(LiveNotificationRenderer.EXTRA_OPEN_RECENT_TRACKS, false)) {
+            vm.selectTab(0)
+            showRecentTracks = true
+            intent.removeExtra(LiveNotificationRenderer.EXTRA_OPEN_RECENT_TRACKS)
+        }
+        intent.getStringExtra(LiveNotificationRenderer.EXTRA_OPEN_DEVICE_ID)?.takeIf { it.isNotBlank() }?.let { devId ->
+            vm.openDeviceDetail(devId)
+            intent.removeExtra(LiveNotificationRenderer.EXTRA_OPEN_DEVICE_ID)
+        }
     }
 
     private fun requestPermissionsFromSheet() {
@@ -585,6 +631,24 @@ class MainActivity : ComponentActivity() {
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (!open(Intent.createChooser(share, "分享 EarStats 诊断报告"))) {
+            message("没有可用的分享应用")
+        }
+    }
+
+    private fun shareVinylPosterFile(file: File) {
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        }.getOrNull()
+        if (uri == null) {
+            message("无法创建海报分享链接")
+            return
+        }
+        val share = Intent(Intent.ACTION_SEND)
+            .setType("image/png")
+            .putExtra(Intent.EXTRA_SUBJECT, "耳迹 · 今日声纹唱片")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (!open(Intent.createChooser(share, "分享今日声纹唱片"))) {
             message("没有可用的分享应用")
         }
     }

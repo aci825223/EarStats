@@ -24,11 +24,15 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.earstats.app.data.*
+import com.earstats.app.features.EarRestPhase
+import com.earstats.app.features.EarRestStatus
+import com.earstats.app.features.NightDriftCandidate
 import com.earstats.app.ui.MainUiState
 import com.earstats.app.ui.components.*
 import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import kotlinx.coroutines.delay
+import java.io.File
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -74,7 +78,12 @@ fun TodayScreen(
     onShareSummary: () -> Unit,
     modifier: Modifier = Modifier,
     permissionVersion: Int = 0,
-    onSelectMood: (MoodType) -> Unit = {}
+    onSelectMood: (MoodType) -> Unit = {},
+    onOpenRecentTracks: () -> Unit = {},
+    onShareVinylPoster: (File) -> Unit = {},
+    onConfirmNightDrift: (NightDriftCandidate) -> Unit = {},
+    onDismissNightDrift: (NightDriftCandidate) -> Unit = {},
+    onToast: (String) -> Unit = {}
 ) {
     val c = LocalEarStatsColors.current
     val context = LocalContext.current
@@ -85,10 +94,30 @@ fun TodayScreen(
         item(key = "header") { ScreenHeader("今天", LocalDate.now().format(dateFormat), onShareSummary) }
         item(key = "live_connection") {
             val active = uiState.activeState
-            LiveConnection(active, devices[active.device?.deviceId] ?: active.device)
+            LiveConnection(
+                active = active,
+                device = devices[active.device?.deviceId] ?: active.device,
+                earRestStatus = uiState.earRestStatus,
+                hasRecentTracks = uiState.recentTracks.isNotEmpty(),
+                onOpenRecentTracks = onOpenRecentTracks
+            )
+        }
+        uiState.nightDriftCandidate?.let { candidate ->
+            item(key = "night_drift") {
+                NightDriftCard(
+                    candidate = candidate,
+                    onConfirmDock = onConfirmNightDrift,
+                    onDismissAwake = onDismissNightDrift
+                )
+            }
         }
         uiState.moodSummary?.let { summary ->
             item(key = "mood_orb") { LiquidMoodOrbCard(summary, today?.todayWearMs ?: 0L, onSelectMood) }
+        }
+        uiState.earEcho?.let { echo ->
+            item(key = "ear_echo") {
+                EarEchoCard(echo = echo, onOpenDevice = onOpenDevice)
+            }
         }
         if (today != null) {
             item(key = "today_summary_cards") {
@@ -122,6 +151,15 @@ fun TodayScreen(
                     Spacer(Modifier.height(16.dp))
                     TodayTimelineBar(today.timelineSegments, c.wearAccent, c.musicAccent)
                 }
+            }
+            item(key = "sound_vinyl") {
+                SoundVinylCard(
+                    today = today,
+                    devices = uiState.allDevices,
+                    moodSummary = uiState.moodSummary,
+                    onSharePoster = onShareVinylPoster,
+                    onToast = onToast
+                )
             }
             if (today.todayTracks.isNotEmpty()) item(key = "tracks") {
                 MatteCard(Modifier.fillMaxWidth(), contentPadding = 18.dp) {
@@ -229,7 +267,13 @@ private fun TodayMetric(title: String, duration: Long, detail: String, accent: C
 }
 
 @Composable
-private fun LiveConnection(active: ActiveConnectionState, device: HeadphoneDevice?) {
+private fun LiveConnection(
+    active: ActiveConnectionState,
+    device: HeadphoneDevice?,
+    earRestStatus: EarRestStatus = EarRestStatus(EarRestPhase.OFF, 0L, 0L, 0f),
+    hasRecentTracks: Boolean = false,
+    onOpenRecentTracks: () -> Unit = {}
+) {
     val c = LocalEarStatsColors.current
     MatteCard(
         Modifier.fillMaxWidth(),
@@ -238,9 +282,21 @@ private fun LiveConnection(active: ActiveConnectionState, device: HeadphoneDevic
         contentPadding = 20.dp
     ) {
         if (!active.isConnected) {
-            Heading("当前未连接耳机")
-            Gap()
-            Note("连接蓝牙或有线耳机后将自动开始记录佩戴与听歌时长")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Heading("当前未连接耳机")
+                    Gap()
+                    Note("连接蓝牙或有线耳机后将自动开始记录佩戴与听歌时长")
+                }
+            }
+            if (hasRecentTracks) {
+                Spacer(Modifier.height(12.dp))
+                LiquidGlassPillButton(
+                    text = "查看刚才那首",
+                    onClick = onOpenRecentTracks,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             return@MatteCard
         }
         val accent = device?.let {
@@ -271,15 +327,35 @@ private fun LiveConnection(active: ActiveConnectionState, device: HeadphoneDevic
         Spacer(Modifier.height(16.dp))
         Note("本次佩戴")
         WearClock(active.wearStartTime)
+        if (earRestStatus.phase != EarRestPhase.OFF && earRestStatus.phase != EarRestPhase.DISMISSED) {
+            Spacer(Modifier.height(10.dp))
+            EarRestProgressStrip(status = earRestStatus)
+        }
         val track = active.currentTrack?.takeIf { it.isPlaying && it.title.isNotBlank() }
-        if (track != null || active.isPlayingMusic) {
+        if (track != null || active.isPlayingMusic || hasRecentTracks) {
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(thickness = Dp.Hairline, color = c.borderHairline)
             Spacer(Modifier.height(14.dp))
-            if (track != null) {
-                FeaturedTrack(track.title, trackMetadata(track.artist, track.appLabel.ifBlank { track.album }))
-            } else {
-                FeaturedTrack("正在听歌", active.activeAppName.orEmpty())
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(Modifier.weight(1f)) {
+                    if (track != null) {
+                        FeaturedTrack(track.title, trackMetadata(track.artist, track.appLabel.ifBlank { track.album }))
+                    } else if (active.isPlayingMusic) {
+                        FeaturedTrack("正在听歌", active.activeAppName.orEmpty())
+                    } else {
+                        Note("已记住最近听过的歌曲")
+                    }
+                }
+                if (hasRecentTracks) {
+                    LiquidGlassPillButton(
+                        text = "刚才那首",
+                        onClick = onOpenRecentTracks
+                    )
+                }
             }
         }
     }

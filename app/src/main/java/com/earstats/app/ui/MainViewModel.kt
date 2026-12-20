@@ -5,6 +5,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.earstats.app.applyMonitorSetting
 import com.earstats.app.data.*
+import com.earstats.app.features.EarEcho
+import com.earstats.app.features.EarRestController
+import com.earstats.app.features.EarRestPhase
+import com.earstats.app.features.EarRestState
+import com.earstats.app.features.EarRestStatus
+import com.earstats.app.features.NightDriftCandidate
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -23,7 +29,11 @@ data class MainUiState(val settings: AppSettingsState, val selectedTab: Int = 0,
     val deviceDetailOffset: Int = 0,
     val deviceDetailMetricMode: MetricMode = MetricMode.WEAR,
     val devicePeriodDetailStats: DevicePeriodDetailStats? = null,
-    val storageBytes: Long = 0L)
+    val storageBytes: Long = 0L,
+    val recentTracks: List<TrackPlay> = emptyList(),
+    val earEcho: EarEcho? = null,
+    val nightDriftCandidate: NightDriftCandidate? = null,
+    val earRestStatus: EarRestStatus = EarRestStatus(EarRestPhase.OFF, 0L, 0L, 0f))
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = viewModelScope.async(Dispatchers.IO) { EarStatsRepository.getInstance(application) }
@@ -40,14 +50,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val r = repo.await()
         emitAll(combine(query, refresh, r.changeTick, r.activeState) { q, _, _, active ->
             val stats = r.analytics()
-            MainUiState(r.prefs.settings(), metricMode=q.mode, period=q.period, periodOffset=q.offset,
+            val curSettings = r.prefs.settings()
+            val (restStatus, _) = EarRestController.evaluate(
+                isConnected = active.isConnected,
+                sessionStartMs = active.wearStartTime,
+                nowMs = System.currentTimeMillis(),
+                intervalMinutes = curSettings.earRestIntervalMinutes,
+                currentTrack = active.currentTrack,
+                snoozeUntilMs = r.prefs.earRestSnoozeUntilMs,
+                dismissedSessionStartMs = r.prefs.earRestDismissedSessionStartMs,
+                prevState = EarRestState()
+            )
+            MainUiState(curSettings, metricMode=q.mode, period=q.period, periodOffset=q.offset,
                 selectedDeviceId=q.id, activeState=active, todaySummary=stats.todaySummary(active),
                 personalRecords=stats.personalRecords(q.mode), periodStats=stats.periodStats(q.period,q.mode,q.offset),
                 moodSummary=r.moodSummary(), allDevices=r.devices(), deviceDetailStats=q.id?.let(stats::deviceDetailStats),
                 devicesMetricMode=q.devicesMode, devicesOverview=stats.deviceOverviewStats(),
                 deviceDetailPeriod=q.detailPeriod, deviceDetailOffset=q.detailOffset, deviceDetailMetricMode=q.detailMode,
                 devicePeriodDetailStats=q.id?.let { stats.devicePeriodDetailStats(it, q.detailPeriod, q.detailMode, q.detailOffset) },
-                storageBytes=r.currentStorageBytes())
+                storageBytes=r.currentStorageBytes(),
+                recentTracks=r.recentTracks(active.device?.deviceId, limit = 8),
+                earEcho=r.earEchoForToday(),
+                nightDriftCandidate=r.nightDriftCandidate(),
+                earRestStatus=restStatus)
         })
     }.flowOn(Dispatchers.IO)
     val uiState: StateFlow<MainUiState> = snapshots.onStart { emit(initial) }.combine(tab) { s,t -> s.copy(selectedTab=t) }
@@ -124,6 +149,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun updateTrackAllMediaAsMusic(enabled: Boolean) = setting { copy(trackAllMediaAsMusic=enabled) }
     fun updateDemoModeEnabled(enabled: Boolean) = mutate { it.setDemoModeEnabled(enabled) }
+    fun updateLiveNotificationRichStyle(enabled: Boolean) = setting { copy(liveNotificationRichStyle = enabled) }
+    fun updateEarRestIntervalMinutes(minutes: Int) = mutate {
+        val valid = if (minutes in setOf(0, 45, 60, 90)) minutes else 0
+        it.prefs.earRestSnoozeUntilMs = 0L
+        it.prefs.earRestDismissedSessionStartMs = 0L
+        it.updateSettings(it.prefs.settings().copy(earRestIntervalMinutes = valid))
+    }
+    fun confirmNightDrift(candidate: NightDriftCandidate, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = writeLock.withLock {
+                withContext(Dispatchers.IO) { repo.await().confirmNightDriftDock(candidate) }
+            }
+            onDone(ok)
+        }
+    }
+    fun dismissNightDrift() = mutate { it.dismissNightDriftCandidate() }
     fun updateAnimationSpeed(speed: Float) = setting { copy(animationSpeed = speed.coerceIn(0.4f, 1.5f)) }
     fun completeOnboarding() = setting { copy(onboardingCompleted = true) }
     fun restartOnboarding() = setting { copy(onboardingCompleted = false) }

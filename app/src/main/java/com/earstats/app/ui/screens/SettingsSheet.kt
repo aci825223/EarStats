@@ -186,6 +186,30 @@ fun SettingsSheet(
                 )
             }
             MatteCard(Modifier.fillMaxWidth()) {
+                SectionLabel("常驻通知栏与听息护耳")
+                SettingSwitch(
+                    "悬浮耳机实时通知条",
+                    settings.liveNotificationRichStyle,
+                    vm::updateLiveNotificationRichStyle,
+                    "在通知栏展示当前佩戴耳机原型、零唤醒秒级计时、28 点听歌星环与今日声波潮汐带"
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("听息 · 歌毕护耳提醒", fontWeight = FontWeight.Medium)
+                Text(
+                    "连续佩戴达到设定时长后，等当前这首歌播完再温柔提醒摘耳休息",
+                    color = c.textSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                val restOptions = listOf(0, 45, 60, 90)
+                val restIdx = restOptions.indexOf(settings.earRestIntervalMinutes).coerceAtLeast(0)
+                FlatSegmentedControl(
+                    listOf("关闭", "45 分钟", "60 分钟", "90 分钟"),
+                    restIdx,
+                    { vm.updateEarRestIntervalMinutes(restOptions[it]) }
+                )
+            }
+            MatteCard(Modifier.fillMaxWidth()) {
                 SectionLabel("外观与动效")
                 FlatSegmentedControl(
                     listOf("深色", "浅色", "跟随系统"),

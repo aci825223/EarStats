@@ -106,6 +106,7 @@ import com.earstats.app.ui.components.GooeyPopupTriggerAnchor
 import com.earstats.app.ui.components.LiquidGlassBadge
 import com.earstats.app.ui.components.LiquidGlassChip
 import com.earstats.app.ui.components.LiquidGlassMiniIconButton
+import com.earstats.app.ui.components.HeadphonePassportCard
 import com.earstats.app.ui.components.LiquidGlassPillButton
 import com.earstats.app.ui.components.LocalGlassBackdrop
 import com.earstats.app.ui.components.MatteCard
@@ -597,6 +598,14 @@ fun DeviceDetailScreen(
                             selectionResetKey = chartResetKey
                         )
                     }
+                }
+
+                // 5.5 Collectible Headphone Passport & Milestone Stamps
+                item(key = "headphone_passport") {
+                    HeadphonePassportCard(
+                        stats = stats,
+                        accentColor = accentColor
+                    )
                 }
 
                 // 6. 2x2 Records & Streaks Tiles

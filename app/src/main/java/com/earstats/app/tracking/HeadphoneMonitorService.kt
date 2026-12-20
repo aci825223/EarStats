@@ -3,6 +3,7 @@ package com.earstats.app.tracking
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothClass
@@ -24,6 +25,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.PowerManager
+import com.earstats.app.R
 import com.earstats.app.data.DeviceIconKey
 import com.earstats.app.data.DeviceIdentityResolver
 import com.earstats.app.data.DeviceType
@@ -31,6 +34,12 @@ import com.earstats.app.data.EarStatsRepository
 import com.earstats.app.data.HeadphoneDevice
 import com.earstats.app.data.NowPlayingTrack
 import com.earstats.app.diagnostics.DiagLog
+import com.earstats.app.features.EarRestController
+import com.earstats.app.features.EarRestPhase
+import com.earstats.app.features.EarRestState
+import com.earstats.app.features.EarRestStatus
+import com.earstats.app.features.NightDriftDetector
+import com.earstats.app.features.NightDriftTrackerState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -44,6 +53,9 @@ class HeadphoneMonitorService : Service() {
     companion object {
         const val ACTION_XPOSED_EVENT = "com.earstats.app.ACTION_XPOSED_EVENT"
         private const val CHANNEL = "earstats_monitor"
+        private const val CHANNEL_REST = "earstats_ear_rest"
+        private const val NOTIF_ID_LIVE = 317
+        private const val NOTIF_ID_REST = 318
 
         fun start(context: Context) {
             val i = Intent(context, HeadphoneMonitorService::class.java)
@@ -67,13 +79,20 @@ class HeadphoneMonitorService : Service() {
     private var lastEvent = 0L
     private var playbackMedia: Boolean? = null
     private var currentId: String? = null
+    private var earRestState = EarRestState()
+    private var nightDriftState = NightDriftTrackerState()
+    private var lastNotificationFingerprint: String? = null
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key in setOf(
                 "background_service_enabled",
                 "use_xposed_system_collector",
                 "track_all_media_as_music",
-                "music_app_packages"
+                "music_app_packages",
+                "live_notification_rich_style",
+                "ear_rest_interval_minutes",
+                "ear_rest_snooze_until_ms",
+                "ear_rest_dismissed_session_start_ms"
             )
         ) {
             handler.post { refresh() }
@@ -225,9 +244,15 @@ class HeadphoneMonitorService : Service() {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL, "耳机时长记录", NotificationManager.IMPORTANCE_LOW).apply {
+                NotificationChannel(CHANNEL, "耳机实时状态栏", NotificationManager.IMPORTANCE_LOW).apply {
                     setSound(null, null)
                     enableVibration(false)
+                    setShowBadge(false)
+                }
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_REST, "听息 · 护耳休息提醒", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    enableVibration(true)
                 }
             )
             Notification.Builder(this, CHANNEL)
@@ -236,9 +261,9 @@ class HeadphoneMonitorService : Service() {
             Notification.Builder(this)
         }
         val notification = builder
-            .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
-            .setContentTitle("耳机时长记录")
-            .setContentText("正在监测耳机连接和播放状态")
+            .setSmallIcon(R.drawable.ic_stat_earstats)
+            .setContentTitle("耳迹 · 后台监测中")
+            .setContentText("戴上耳机后自动展示实时佩戴卡片")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
@@ -249,9 +274,9 @@ class HeadphoneMonitorService : Service() {
                 } else {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
                 }
-                startForeground(317, notification, fgsType)
+                startForeground(NOTIF_ID_LIVE, notification, fgsType)
             } else {
-                startForeground(317, notification)
+                startForeground(NOTIF_ID_LIVE, notification)
             }
         } catch (_: SecurityException) {
             stopSelf()
@@ -424,6 +449,47 @@ class HeadphoneMonitorService : Service() {
                 cleanDisconnect = true
             )
         }
+
+        // 1. Evaluate 「听息 · 歌毕轻歇」 ear-rest state machine
+        val activeState = repo.activeState.value
+        val (restStatus, nextRestState) = EarRestController.evaluate(
+            isConnected = activeState.isConnected,
+            sessionStartMs = activeState.wearStartTime,
+            nowMs = stamp,
+            intervalMinutes = settings.earRestIntervalMinutes,
+            currentTrack = activeState.currentTrack,
+            snoozeUntilMs = repo.prefs.earRestSnoozeUntilMs,
+            dismissedSessionStartMs = repo.prefs.earRestDismissedSessionStartMs,
+            prevState = earRestState
+        )
+        earRestState = nextRestState
+        if (restStatus.shouldNotifyNow) {
+            postEarRestReminder(restStatus.elapsedMs)
+        }
+
+        // 2. Evaluate 「夜航靠岸」 night sleep-drift detector
+        val pm = getSystemService(PowerManager::class.java)
+        val screenInteractive = pm?.isInteractive ?: true
+        val (driftCandidate, nextDriftState) = NightDriftDetector.evaluate(
+            isConnected = activeState.isConnected,
+            isScreenInteractive = screenInteractive,
+            isPlayingMusic = activeState.isPlayingMusic,
+            wearSessionId = repo.currentWearSessionId(),
+            deviceId = activeState.device?.deviceId.orEmpty(),
+            deviceName = activeState.device?.displayName.orEmpty(),
+            sessionStartMs = activeState.wearStartTime,
+            trackCount = repo.currentSessionTrackCount(),
+            nowMs = stamp,
+            prevState = nightDriftState
+        )
+        nightDriftState = nextDriftState
+        if (driftCandidate != null) {
+            repo.recordNightDriftCandidate(driftCandidate)
+        }
+
+        // 3. Refresh flagship persistent live notification (deduped by fingerprint; zero spam)
+        updateLiveNotification(activeState, restStatus, settings.liveNotificationRichStyle, stamp)
+
         if (device == null) {
             ticker?.cancel()
             ticker = null
@@ -438,7 +504,96 @@ class HeadphoneMonitorService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    private fun updateLiveNotification(
+        activeState: com.earstats.app.data.ActiveConnectionState,
+        restStatus: EarRestStatus,
+        richStyle: Boolean,
+        nowMs: Long
+    ) {
+        runCatching {
+            val today = repo.todaySummary()
+            val hasRecent = repo.recentTracks(activeState.device?.deviceId, limit = 1).isNotEmpty()
+            val model = LiveNotificationModel(
+                active = activeState,
+                todayWearMs = today.todayWearMs,
+                todayMusicMs = today.todayMusicMs,
+                timelineSegments = today.timelineSegments,
+                hasRecentTracks = hasRecent,
+                earRestProgress = if (restStatus.phase == EarRestPhase.OFF) 0f else restStatus.progress,
+                earRestPending = restStatus.phase == EarRestPhase.PENDING_SONG_END,
+                richStyle = richStyle
+            )
+            val fp = LiveNotificationRenderer.buildFingerprint(this, model, nowMs)
+            if (fp == lastNotificationFingerprint) return
+            lastNotificationFingerprint = fp
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID_LIVE, LiveNotificationRenderer.build(this, CHANNEL, model, nowMs))
+        }
+    }
+
+    private fun postEarRestReminder(elapsedMs: Long) {
+        runCatching {
+            val (title, body) = EarRestController.reminderCopy(elapsedMs)
+            val snoozeIntent = PendingIntent.getService(
+                this,
+                201,
+                Intent(this, HeadphoneMonitorService::class.java).apply { action = LiveNotificationRenderer.ACTION_REST_SNOOZE },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val dismissIntent = PendingIntent.getService(
+                this,
+                202,
+                Intent(this, HeadphoneMonitorService::class.java).apply { action = LiveNotificationRenderer.ACTION_REST_DISMISS },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val builder = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(this, CHANNEL_REST)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            }
+            @Suppress("DEPRECATION")
+            val notif = builder
+                .setSmallIcon(R.drawable.ic_stat_earstats)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .addAction(0, "稍后 15 分钟", snoozeIntent)
+                .addAction(0, "本次不再提醒", dismissIntent)
+                .build()
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID_REST, notif)
+            DiagLog.log("EarRest", "reminder notified elapsedMin=${elapsedMs / 60_000L}")
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        if (action == LiveNotificationRenderer.ACTION_REST_SNOOZE || action == LiveNotificationRenderer.ACTION_REST_DISMISS) {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID_REST)
+            if (::handler.isInitialized) {
+                handler.post {
+                    if (!::repo.isInitialized) return@post
+                    val now = System.currentTimeMillis()
+                    if (action == LiveNotificationRenderer.ACTION_REST_SNOOZE) {
+                        // Reset EarRestState so snooze takes effect rather than staying DISMISSED
+                        earRestState = EarRestState()
+                        repo.prefs.earRestSnoozeUntilMs = now + EarRestController.SNOOZE_DURATION_MS
+                        DiagLog.log("EarRest", "snoozed 15m")
+                    } else {
+                        val start = repo.activeState.value.wearStartTime
+                        if (start > 0L) repo.prefs.earRestDismissedSessionStartMs = start
+                        DiagLog.log("EarRest", "dismissed for current session")
+                    }
+                    lastNotificationFingerprint = null
+                    refresh(now)
+                }
+            }
+        }
+        return START_STICKY
+    }
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onTaskRemoved(rootIntent: Intent?) {
