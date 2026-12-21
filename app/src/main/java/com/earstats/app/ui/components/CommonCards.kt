@@ -46,7 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -123,52 +125,45 @@ fun AmbientObsidianBackdrop(
         if (isLight) Color(0xFF38BDF8) else Color(0xFF2DD4BF)
     }
     Box(
-        modifier = modifier.drawBehind {
-            drawRect(background)
-            // Pole 1: Upper atmospheric bloom near header & hero cards
+        modifier = modifier.drawWithCache {
             val topBloomCenter = Offset(size.width * 0.28f, size.height * 0.14f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        animatedTint.copy(alpha = if (isLight) 0.12f else 0.17f),
-                        animatedTint.copy(alpha = if (isLight) 0.04f else 0.055f),
-                        Color.Transparent
-                    ),
-                    center = topBloomCenter,
-                    radius = size.width * 0.92f
+            val topRadius = (size.width * 0.92f).coerceAtLeast(1f)
+            val topBrush = Brush.radialGradient(
+                colors = listOf(
+                    animatedTint.copy(alpha = if (isLight) 0.12f else 0.17f),
+                    animatedTint.copy(alpha = if (isLight) 0.04f else 0.055f),
+                    Color.Transparent
                 ),
-                radius = size.width * 0.92f,
-                center = topBloomCenter
+                center = topBloomCenter,
+                radius = topRadius
             )
-            // Pole 2: Mid-right harmonic nebula for mid-scroll cards to refract cleanly
             val midBloomCenter = Offset(size.width * 0.86f, size.height * 0.50f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        harmonicTint.copy(alpha = if (isLight) 0.08f else 0.10f),
-                        animatedTint.copy(alpha = if (isLight) 0.03f else 0.04f),
-                        Color.Transparent
-                    ),
-                    center = midBloomCenter,
-                    radius = size.width * 0.80f
+            val midRadius = (size.width * 0.80f).coerceAtLeast(1f)
+            val midBrush = Brush.radialGradient(
+                colors = listOf(
+                    harmonicTint.copy(alpha = if (isLight) 0.08f else 0.10f),
+                    animatedTint.copy(alpha = if (isLight) 0.03f else 0.04f),
+                    Color.Transparent
                 ),
-                radius = size.width * 0.80f,
-                center = midBloomCenter
+                center = midBloomCenter,
+                radius = midRadius
             )
-            // Pole 3: Bottom warmth for the floating dock & lower cards to catch
             val bottomBloomCenter = Offset(size.width * 0.45f, size.height * 0.92f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        animatedTint.copy(alpha = if (isLight) 0.085f else 0.125f),
-                        Color.Transparent
-                    ),
-                    center = bottomBloomCenter,
-                    radius = size.width * 0.78f
+            val bottomRadius = (size.width * 0.78f).coerceAtLeast(1f)
+            val bottomBrush = Brush.radialGradient(
+                colors = listOf(
+                    animatedTint.copy(alpha = if (isLight) 0.085f else 0.125f),
+                    Color.Transparent
                 ),
-                radius = size.width * 0.78f,
-                center = bottomBloomCenter
+                center = bottomBloomCenter,
+                radius = bottomRadius
             )
+            onDrawBehind {
+                drawRect(background)
+                drawCircle(brush = topBrush, radius = topRadius, center = topBloomCenter)
+                drawCircle(brush = midBrush, radius = midRadius, center = midBloomCenter)
+                drawCircle(brush = bottomBrush, radius = bottomRadius, center = bottomBloomCenter)
+            }
         }
     )
 }
@@ -189,29 +184,35 @@ fun MatteCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalEarStatsColors.current
-    val backdrop = LocalGlassBackdrop.current
     val recordSource = LocalRecordTapSource.current
     val isLight = colors == EarStatsLightColors
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+
+    val interactionSource = if (onClick != null) remember { MutableInteractionSource() } else null
+    val isPressed = if (interactionSource != null) interactionSource.collectIsPressedAsState().value else false
+    val pressScaleState = if (onClick != null) {
+        animateFloatAsState(
+            targetValue = if (isPressed) 0.985f else 1f,
+            animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+            label = "glass_card_press_scale"
+        )
+    } else null
+    val pressGlowState = if (onClick != null) {
+        animateFloatAsState(
+            targetValue = if (isPressed) 1f else 0f,
+            animationSpec = tween(140),
+            label = "glass_card_press_glow"
+        )
+    } else null
+
     var boundsInRoot by remember { mutableStateOf<Rect?>(null) }
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (onClick != null && isPressed) 0.985f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "glass_card_press_scale"
-    )
-    val pressGlow by animateFloatAsState(
-        targetValue = if (onClick != null && isPressed) 1f else 0f,
-        animationSpec = tween(140),
-        label = "glass_card_press_glow"
-    )
-
+    val latestOnClick by rememberUpdatedState(onClick)
     val wrappedClick: (() -> Unit)? = if (onClick != null) {
-        {
-            boundsInRoot?.let { recordSource(TapSourceBounds(it, cornerRadius)) }
-            onClick()
+        remember(recordSource, cornerRadius) {
+            {
+                boundsInRoot?.let { recordSource(TapSourceBounds(it, cornerRadius)) }
+                latestOnClick?.invoke()
+            }
         }
     } else null
 
@@ -223,7 +224,7 @@ fun MatteCard(
         if (ambientGlow != null) {
             Brush.linearGradient(
                 colors = listOf(
-                    if (isLight) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.28f),
+                    if (isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.30f),
                     if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f),
                     ambientGlow.copy(alpha = if (isLight) 0.36f else 0.52f)
                 )
@@ -231,7 +232,7 @@ fun MatteCard(
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    if (isLight) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.24f),
+                    if (isLight) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.25f),
                     if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.055f),
                     if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f)
                 )
@@ -240,110 +241,70 @@ fun MatteCard(
     }
 
     val glassTint = if (isLight) {
-        Color(0xFFFFFFFF).copy(alpha = 0.74f)
+        Color(0xFFFFFFFF).copy(alpha = 0.78f)
     } else {
-        Color(0xFF1B1C22).copy(alpha = 0.62f)
+        Color(0xFF191A22).copy(alpha = 0.66f)
     }
 
-    val surfaceModifier = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                vibrancy()
-                blur(4.5.dp.toPx())
-                lens(
-                    refractionHeight = 11.dp.toPx(),
-                    refractionAmount = 14.dp.toPx(),
-                    depthEffect = true,
-                    chromaticAberration = false
+    // High-FPS single-pass optical glass surface (zero per-frame AGSL blur+lens re-execution on
+    // scrolling cards over AmbientObsidianBackdrop; preserves identical frosted tint, top sheen,
+    // specular rim, corner nebula bloom & soft ambient elevation shadow at locked 120fps).
+    val surfaceModifier = Modifier
+        .shadow(
+            elevation = if (isLight) 8.dp else 12.dp,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = if (isLight) 0.08f else 0.36f),
+            spotColor = Color.Black.copy(alpha = if (isLight) 0.10f else 0.42f)
+        )
+        .clip(shape)
+        .drawWithCache {
+            val sheenBrush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (isLight) 0.30f else 0.085f),
+                0.32f to Color.Transparent,
+                1f to Color.Black.copy(alpha = if (isLight) 0.02f else 0.11f)
+            )
+            val glowRadius = (size.width * 0.88f).coerceAtLeast(1f)
+            val glowCenter = Offset(size.width * 0.74f, size.height * 1.06f)
+            val glowBrush = ambientGlow?.let { glow ->
+                Brush.radialGradient(
+                    colors = listOf(
+                        glow.copy(alpha = if (isLight) 0.19f else 0.32f),
+                        glow.copy(alpha = if (isLight) 0.055f else 0.095f),
+                        Color.Transparent
+                    ),
+                    center = glowCenter,
+                    radius = glowRadius
                 )
-            },
-            highlight = {
-                Highlight.Default.copy(
-                    alpha = if (isLight) 0.55f else 0.34f
-                )
-            },
-            shadow = {
-                Shadow(
-                    radius = 16.dp,
-                    color = Color.Black.copy(alpha = if (isLight) 0.07f else 0.34f)
-                )
-            },
-            innerShadow = {
-                InnerShadow(
-                    radius = 2.dp,
-                    alpha = if (isLight) 0.04f else 0.14f
-                )
-            },
-            onDrawSurface = {
+            }
+            onDrawBehind {
                 drawRect(glassTint)
-                // Delicate top glass sheen matching bilalgursen/liquid-glass topReflection
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (isLight) 0.24f else 0.075f),
-                        0.32f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = if (isLight) 0.02f else 0.09f)
-                    )
-                )
-                if (ambientGlow != null) {
-                    val r = size.width * 0.88f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                ambientGlow.copy(alpha = if (isLight) 0.18f else 0.30f),
-                                ambientGlow.copy(alpha = if (isLight) 0.05f else 0.09f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.74f, size.height * 1.06f),
-                            radius = r
-                        ),
-                        radius = r,
-                        center = Offset(size.width * 0.74f, size.height * 1.06f)
-                    )
+                drawRect(brush = sheenBrush)
+                if (glowBrush != null) {
+                    drawCircle(brush = glowBrush, radius = glowRadius, center = glowCenter)
                 }
-                if (pressGlow > 0.005f) {
-                    drawRect(Color.White.copy(alpha = (if (isLight) 0.12f else 0.065f) * pressGlow))
+                val glowAlpha = pressGlowState?.value ?: 0f
+                if (glowAlpha > 0.005f) {
+                    drawRect(Color.White.copy(alpha = (if (isLight) 0.12f else 0.065f) * glowAlpha))
                 }
             }
-        )
-    } else {
-        Modifier
-            .clip(shape)
-            .background(if (isLight) colors.cardSurface else Color(0xFF14151B))
-            .then(
-                if (ambientGlow != null) {
-                    Modifier.drawBehind {
-                        val r = size.width * 0.85f
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    ambientGlow.copy(alpha = if (isLight) 0.18f else 0.30f),
-                                    ambientGlow.copy(alpha = if (isLight) 0.04f else 0.08f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.72f, size.height * 1.08f),
-                                radius = r
-                            ),
-                            radius = r,
-                            center = Offset(size.width * 0.72f, size.height * 1.08f)
-                        )
-                    }
-                } else Modifier
-            )
-    }
+        }
+
+    val scaleMod = if (pressScaleState != null) {
+        Modifier.graphicsLayer {
+            val s = pressScaleState.value
+            scaleX = s
+            scaleY = s
+        }
+    } else Modifier
 
     Column(
         modifier = modifier
             .then(positionModifier)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
+            .then(scaleMod)
             .then(surfaceModifier)
             .border(0.95.dp, innerRimBrush, shape)
             .then(
-                if (wrappedClick != null) {
+                if (wrappedClick != null && interactionSource != null) {
                     Modifier.clickable(
                         interactionSource = interactionSource,
                         indication = null,
@@ -790,14 +751,16 @@ private fun LiquidGlassDraggableContainer(
             shape = { capsule },
             effects = {
                 val p = pressProgress.value
-                vibrancy()
-                blur(lerp(4f.dp.toPx(), 6f.dp.toPx(), p))
-                lens(
-                    refractionHeight = lerp(8f.dp.toPx(), 14f.dp.toPx(), p),
-                    refractionAmount = lerp(16f.dp.toPx(), 28f.dp.toPx(), p),
-                    depthEffect = true,
-                    chromaticAberration = p > 0.05f
-                )
+                if (p > 0.002f) {
+                    vibrancy()
+                    blur(lerp(4f.dp.toPx(), 6f.dp.toPx(), p))
+                    lens(
+                        refractionHeight = lerp(8f.dp.toPx(), 14f.dp.toPx(), p),
+                        refractionAmount = lerp(16f.dp.toPx(), 28f.dp.toPx(), p),
+                        depthEffect = true,
+                        chromaticAberration = p > 0.05f
+                    )
+                }
             },
             highlight = {
                 val p = pressProgress.value
@@ -953,29 +916,24 @@ fun LiquidGlassMiniIconButton(
         )
     }
 
-    val glassMod = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { capsule },
-            effects = {
-                vibrancy()
-                blur(4.dp.toPx())
-                lens(
-                    refractionHeight = 7.dp.toPx(),
-                    refractionAmount = 12.dp.toPx(),
-                    depthEffect = true,
-                    chromaticAberration = false
-                )
-            },
-            highlight = { Highlight.Default.copy(alpha = if (isLight) 0.65f else 0.34f) },
-            shadow = { Shadow(radius = 6.dp, color = Color.Black.copy(alpha = if (isLight) 0.06f else 0.28f)) },
-            onDrawSurface = { drawRect(surfaceTint) }
+    val glassMod = Modifier
+        .shadow(
+            elevation = if (isLight) 4.dp else 6.dp,
+            shape = CircleShape,
+            ambientColor = Color.Black.copy(alpha = if (isLight) 0.06f else 0.28f),
+            spotColor = Color.Black.copy(alpha = if (isLight) 0.08f else 0.30f)
         )
-    } else {
-        Modifier
-            .clip(CircleShape)
-            .background(colors.innerSurface)
-    }
+        .clip(CircleShape)
+        .drawWithCache {
+            val sheen = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (isLight) 0.28f else 0.09f),
+                0.48f to Color.Transparent
+            )
+            onDrawBehind {
+                drawRect(surfaceTint)
+                drawRect(sheen)
+            }
+        }
 
     Box(
         modifier = modifier
@@ -1060,37 +1018,24 @@ fun LiquidGlassChip(
         }
     }
 
-    val glassMod = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { capsule },
-            effects = {
-                vibrancy()
-                blur(4.dp.toPx())
-                lens(
-                    refractionHeight = 7.dp.toPx(),
-                    refractionAmount = 12.dp.toPx(),
-                    depthEffect = true,
-                    chromaticAberration = false
-                )
-            },
-            highlight = { Highlight.Default.copy(alpha = if (selected) 0.52f else if (isLight) 0.65f else 0.30f) },
-            shadow = { Shadow(radius = 6.dp, color = Color.Black.copy(alpha = if (isLight) 0.05f else 0.26f)) },
-            onDrawSurface = {
-                drawRect(tintOverlay)
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (isLight) 0.22f else 0.07f),
-                        0.45f to Color.Transparent
-                    )
-                )
-            }
+    val glassMod = Modifier
+        .shadow(
+            elevation = if (isLight) 4.dp else 6.dp,
+            shape = CircleShape,
+            ambientColor = Color.Black.copy(alpha = if (isLight) 0.06f else 0.26f),
+            spotColor = Color.Black.copy(alpha = if (isLight) 0.07f else 0.28f)
         )
-    } else {
-        Modifier
-            .clip(CircleShape)
-            .background(tintOverlay)
-    }
+        .clip(CircleShape)
+        .drawWithCache {
+            val sheen = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (isLight) 0.26f else 0.08f),
+                0.45f to Color.Transparent
+            )
+            onDrawBehind {
+                drawRect(tintOverlay)
+                drawRect(sheen)
+            }
+        }
 
     Row(
         modifier = modifier

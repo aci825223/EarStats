@@ -66,6 +66,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -732,96 +734,66 @@ private fun AuroraHardwareCarouselCard(
     )
 
     val primaryMs = if (mode == MetricMode.WEAR) item.wearMs else item.musicMs
-    val shape = RoundedCornerShape(28.dp)
-    val baseColor = if (isLight) Color(0xFFFFFFFF).copy(alpha = 0.76f) else Color(0xFF16171E).copy(alpha = 0.64f)
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = lerp(0.14f, 0.28f, focusFactor)),
-            if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.06f),
-            accentColor.copy(alpha = lerp(0.20f, if (isLight) 0.42f else 0.58f, focusFactor))
+    val shape = remember { RoundedCornerShape(28.dp) }
+    val baseColor = if (isLight) Color(0xFFFFFFFF).copy(alpha = 0.80f) else Color(0xFF16171E).copy(alpha = 0.68f)
+    val borderBrush = remember(isLight, accentColor, focusFactor) {
+        Brush.linearGradient(
+            colors = listOf(
+                if (isLight) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = lerp(0.14f, 0.28f, focusFactor)),
+                if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.06f),
+                accentColor.copy(alpha = lerp(0.20f, if (isLight) 0.42f else 0.58f, focusFactor))
+            )
         )
-    )
-
-    val surfaceMod = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                vibrancy()
-                blur(4.5.dp.toPx())
-                lens(
-                    refractionHeight = 12.dp.toPx(),
-                    refractionAmount = 16.dp.toPx(),
-                    depthEffect = true,
-                    chromaticAberration = false
-                )
-            },
-            highlight = { Highlight.Default.copy(alpha = lerp(0.24f, if (isLight) 0.62f else 0.42f, focusFactor)) },
-            shadow = { Shadow(radius = 20.dp, color = Color.Black.copy(alpha = if (isLight) 0.09f else 0.42f)) },
-            innerShadow = { InnerShadow(radius = 2.dp, alpha = if (isLight) 0.04f else 0.16f) },
-            onDrawSurface = {
-                drawRect(baseColor)
-                // Top-edge glass catchlight
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (isLight) 0.28f else 0.085f),
-                        0.30f to Color.Transparent
-                    )
-                )
-                // Layer 1: Wide silky aurora nebula rising smoothly across the bottom 55% of the card
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.46f to Color.Transparent,
-                        0.78f to accentColor.copy(alpha = (if (isLight) 0.12f else 0.24f) * lerp(0.55f, 1f, focusFactor)),
-                        1.0f to accentColor.copy(alpha = (if (isLight) 0.24f else 0.48f) * lerp(0.55f, 1f, focusFactor))
-                    )
-                )
-                // Layer 2: Soft off-center jewel core bloom at bottom-right for dimensional aurora depth
-                val r1 = size.width * 0.92f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = (if (isLight) 0.20f else 0.44f) * focusFactor),
-                            accentColor.copy(alpha = (if (isLight) 0.06f else 0.12f) * focusFactor),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.72f, size.height * 1.06f),
-                        radius = r1
-                    ),
-                    radius = r1,
-                    center = Offset(size.width * 0.72f, size.height * 1.06f)
-                )
-                // Layer 3: Subtle counter-glow at bottom-left so text sits over rich luminous color
-                val r2 = size.width * 0.62f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = (if (isLight) 0.12f else 0.28f) * focusFactor),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.18f, size.height * 1.05f),
-                        radius = r2
-                    ),
-                    radius = r2,
-                    center = Offset(size.width * 0.18f, size.height * 1.05f)
-                )
-            }
-        )
-    } else {
-        Modifier
-            .clip(shape)
-            .background(if (isLight) Color.White else Color(0xFF0D0D11))
-            .drawBehind {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.50f to Color.Transparent,
-                        1.0f to accentColor.copy(alpha = (if (isLight) 0.24f else 0.46f) * lerp(0.55f, 1f, focusFactor))
-                    )
-                )
-            }
     }
+
+    val surfaceMod = Modifier
+        .shadow(
+            elevation = if (isLight) 10.dp else 14.dp,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = if (isLight) 0.09f else 0.42f),
+            spotColor = Color.Black.copy(alpha = if (isLight) 0.11f else 0.46f)
+        )
+        .clip(shape)
+        .drawWithCache {
+            val catchlight = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (isLight) 0.30f else 0.09f),
+                0.30f to Color.Transparent
+            )
+            val nebula = Brush.verticalGradient(
+                0.0f to Color.Transparent,
+                0.46f to Color.Transparent,
+                0.78f to accentColor.copy(alpha = (if (isLight) 0.12f else 0.24f) * lerp(0.55f, 1f, focusFactor)),
+                1.0f to accentColor.copy(alpha = (if (isLight) 0.24f else 0.48f) * lerp(0.55f, 1f, focusFactor))
+            )
+            val r1 = (size.width * 0.92f).coerceAtLeast(1f)
+            val c1 = Offset(size.width * 0.72f, size.height * 1.06f)
+            val bloom1 = Brush.radialGradient(
+                colors = listOf(
+                    accentColor.copy(alpha = (if (isLight) 0.20f else 0.44f) * focusFactor),
+                    accentColor.copy(alpha = (if (isLight) 0.06f else 0.12f) * focusFactor),
+                    Color.Transparent
+                ),
+                center = c1,
+                radius = r1
+            )
+            val r2 = (size.width * 0.62f).coerceAtLeast(1f)
+            val c2 = Offset(size.width * 0.18f, size.height * 1.05f)
+            val bloom2 = Brush.radialGradient(
+                colors = listOf(
+                    accentColor.copy(alpha = (if (isLight) 0.12f else 0.28f) * focusFactor),
+                    Color.Transparent
+                ),
+                center = c2,
+                radius = r2
+            )
+            onDrawBehind {
+                drawRect(baseColor)
+                drawRect(brush = catchlight)
+                drawRect(brush = nebula)
+                drawCircle(brush = bloom1, radius = r1, center = c1)
+                drawCircle(brush = bloom2, radius = r2, center = c2)
+            }
+        }
 
     Box(
         modifier = modifier
@@ -869,7 +841,7 @@ private fun AuroraHardwareCarouselCard(
                 )
                 if (activeConnection != null) {
                     val pulseTransition = rememberInfiniteTransition(label = "live_conn_dot")
-                    val livePulse by pulseTransition.animateFloat(
+                    val livePulseState = pulseTransition.animateFloat(
                         initialValue = 0.45f,
                         targetValue = 1f,
                         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
@@ -883,7 +855,12 @@ private fun AuroraHardwareCarouselCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Spacer(Modifier.size(6.dp).background(c.safeGreen.copy(alpha = livePulse), CircleShape))
+                        Spacer(
+                            Modifier
+                                .size(6.dp)
+                                .graphicsLayer { alpha = livePulseState.value }
+                                .background(c.safeGreen, CircleShape)
+                        )
                         val bat = activeConnection.batteryPercent?.takeIf { it in 0..100 }
                         Text(
                             text = if (bat != null) "$bat%" else "LIVE",

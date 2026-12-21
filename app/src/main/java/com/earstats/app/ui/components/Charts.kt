@@ -8,19 +8,30 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.*
 import com.earstats.app.data.*
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import kotlin.math.*
+
+private val moodModeLabels = listOf("近 7 天", "近 30 天")
+private val moodGridLevels = intArrayOf(1, 3, 5)
+private val calendarMonths = (1..12).toList()
+private val clockAxisHours = intArrayOf(0, 6, 12, 18)
+private val timelineGuides: List<Pair<Float, String>> = listOf(1f to "60m", 0.5f to "30m", 0f to "0m")
+private val timelineDividerHours = intArrayOf(6, 12, 18)
+private val timelineAxisLabels = listOf("00:00", "06:00", "12:00", "18:00", "24:00")
+private const val weekdayShortNames = "一二三四五六日"
 
 private fun duration(ms: Long)="${ms/3600000} h ${ms/60000%60} min"
 @Composable private fun Caption(value: String) = Text(value,color=LocalEarStatsColors.current.textSecondary,fontSize=10.sp,maxLines=1)
@@ -34,27 +45,46 @@ fun MoodCalendarCurveCard(summary: MoodSummary, modifier: Modifier = Modifier) {
     var modeIndex by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
     val points = if (modeIndex == 0) summary.weekPoints else summary.monthPoints
     var chosen by androidx.compose.runtime.saveable.rememberSaveable(modeIndex) { mutableStateOf<String?>(null) }
-    val selected = points.find { it.dateKey == chosen } ?: points.lastOrNull { it.mood != null } ?: points.lastOrNull()
+    val selected = remember(points, chosen) {
+        points.find { it.dateKey == chosen } ?: points.lastOrNull { it.mood != null } ?: points.lastOrNull()
+    }
+    val monthWeeks = remember(points, modeIndex) { if (modeIndex == 1) points.chunked(6) else emptyList() }
+    val tipText = remember(selected, modeIndex) {
+        selected?.let { day ->
+            buildString {
+                append(if (modeIndex == 0) day.shortLabel else day.dateKey)
+                append(" · ${day.mood?.label ?: "暂无情绪记录"} · 佩戴 ${duration(day.wearMs)}")
+                if (modeIndex == 1) append(" · 听歌 ${duration(day.musicMs)}")
+                if (day.trackTitle.isNotBlank()) append(" · 伴随《${day.trackTitle}》")
+            }
+        }
+    }
+    val monthCountText = remember(summary.moodCounts30d, modeIndex) {
+        if (modeIndex == 1) {
+            val counts = summary.moodCounts30d.filterValues { it > 0 }
+            if (counts.isNotEmpty()) counts.entries.joinToString("   ") { "${it.key.label} ${it.value}天" } else null
+        } else null
+    }
+    val dayShape = remember { RoundedCornerShape(8.dp) }
     MatteCard(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("情绪日历曲线", Modifier.weight(1f), fontWeight = FontWeight.Bold)
             Caption(if (summary.avgScore7d > 0f) String.format(java.util.Locale.ROOT, "7日均分 %.1f / 5", summary.avgScore7d) else "暂无情绪记录")
         }
         Spacer(Modifier.height(10.dp))
-        FlatSegmentedControl(listOf("近 7 天", "近 30 天"), modeIndex, { modeIndex = it })
+        FlatSegmentedControl(moodModeLabels, modeIndex, { modeIndex = it })
         Spacer(Modifier.height(10.dp))
         InnerWellCard(Modifier.fillMaxWidth()) {
             if (modeIndex == 0) {
                 MoodWeekPlot(points, selected?.dateKey) { chosen = it }
             } else {
-                val shape = RoundedCornerShape(8.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    points.chunked(6).forEach { week ->
+                    monthWeeks.forEach { week ->
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             week.forEach { point ->
                                 val fill = point.mood?.let(::moodAccentColor)
-                                Box(Modifier.weight(1f).height(38.dp).clip(shape).background(fill ?: c.barTrack)
-                                    .then(if (point == selected) Modifier.border(2.dp, c.textPrimary, shape) else Modifier)
+                                Box(Modifier.weight(1f).height(38.dp).clip(dayShape).background(fill ?: c.barTrack)
+                                    .then(if (point == selected) Modifier.border(2.dp, c.textPrimary, dayShape) else Modifier)
                                     .clickable { chosen = point.dateKey }.semantics { contentDescription = "${point.dateKey} · ${point.mood?.label ?: "无记录"}" },
                                     contentAlignment = Alignment.Center) {
                                     Text(point.dateKey.substringAfterLast('-').trimStart('0'), color = if (fill != null) Color.Black else c.textSecondary, fontSize = 12.sp)
@@ -65,20 +95,9 @@ fun MoodCalendarCurveCard(summary: MoodSummary, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            selected?.let { day ->
-                Tip(buildString {
-                    append(if (modeIndex == 0) day.shortLabel else day.dateKey)
-                    append(" · ${day.mood?.label ?: "暂无情绪记录"} · 佩戴 ${duration(day.wearMs)}")
-                    if (modeIndex == 1) append(" · 听歌 ${duration(day.musicMs)}")
-                    if (day.trackTitle.isNotBlank()) append(" · 伴随《${day.trackTitle}》")
-                })
-            }
+            tipText?.let { Tip(it) }
         }
-        if (modeIndex == 1) {
-            val counts = summary.moodCounts30d.filterValues { it > 0 }
-            if (counts.isNotEmpty()) Text(counts.entries.joinToString("   ") { "${it.key.label} ${it.value}天" },
-                Modifier.padding(top = 8.dp), color = c.textSecondary, fontSize = 11.sp)
-        }
+        monthCountText?.let { Text(it, Modifier.padding(top = 8.dp), color = c.textSecondary, fontSize = 11.sp) }
     }
 }
 
@@ -88,23 +107,41 @@ internal fun MoodWeekPlot(points: List<DailyMoodPoint>, selected: String? = null
     val c = LocalEarStatsColors.current
     val compact = onSelect == null
     val height = if (compact) 28.dp else 100.dp
+    val hairline = c.borderHairline
+    val connectorColor = c.textSecondary.copy(alpha = .45f)
+    val selectedRingColor = c.textPrimary
     Row {
         Box(Modifier.weight(1f)) {
             Canvas(Modifier.fillMaxWidth().height(height)) {
                 val pad = (if (compact) 4.dp else 10.dp).toPx()
-                fun y(score: Int) = pad + (5 - score.coerceIn(1, 5)) * (size.height - 2 * pad) / 4f
-                if (!compact) for (level in listOf(1, 3, 5)) drawLine(c.borderHairline, Offset(0f, y(level)), Offset(size.width, y(level)), .75.dp.toPx())
-                var previous: Offset? = null
-                points.forEachIndexed { i, day ->
-                    val mood = day.mood
-                    if (mood == null || day.score == null) {
-                        if (!compact) previous = null
-                    } else {
-                        val dot = Offset((i + .5f) * size.width / points.size, y(day.score))
-                        previous?.let { drawLine(c.textSecondary.copy(alpha = .45f), it, dot, (if (compact) .75.dp else 1.5.dp).toPx()) }
-                        drawCircle(moodAccentColor(mood), (if (compact) 3.dp else 4.dp).toPx(), dot)
-                        if (day.dateKey == selected) drawCircle(c.textPrimary, 7.dp.toPx(), dot, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-                        previous = dot
+                val plotH = size.height - 2 * pad
+                if (!compact) {
+                    for (level in moodGridLevels) {
+                        val y = pad + (5 - level) * plotH / 4f
+                        drawLine(hairline, Offset(0f, y), Offset(size.width, y), .75.dp.toPx())
+                    }
+                }
+                val count = points.size
+                if (count > 0) {
+                    val step = size.width / count
+                    val baseDotR = (if (compact) 3.dp else 4.dp).toPx()
+                    val lineW = (if (compact) .75.dp else 1.5.dp).toPx()
+                    val selectedRingR = 7.dp.toPx()
+                    val selectedRingStroke = Stroke(1.dp.toPx())
+                    var previous: Offset? = null
+                    for (i in 0 until count) {
+                        val day = points[i]
+                        val mood = day.mood
+                        val score = day.score
+                        if (mood == null || score == null) {
+                            if (!compact) previous = null
+                        } else {
+                            val dot = Offset((i + .5f) * step, pad + (5 - score.coerceIn(1, 5)) * plotH / 4f)
+                            previous?.let { drawLine(connectorColor, it, dot, lineW) }
+                            drawCircle(moodAccentColor(mood), baseDotR, dot)
+                            if (day.dateKey == selected) drawCircle(selectedRingColor, selectedRingR, dot, style = selectedRingStroke)
+                            previous = dot
+                        }
                     }
                 }
             }
@@ -123,41 +160,130 @@ internal fun MoodWeekPlot(points: List<DailyMoodPoint>, selected: String? = null
 }
 
 private enum class Plot { Bars, Volume, Area }
-private data class Sample(val label: String,val value: Double,val tip: String)
+private data class Sample(val label: String, val value: Double, val tip: String)
+private class CartesianStats(val low: Double, val high: Double, val ticks: List<Double>)
 
 /** Shared plot transform: taps, ticks and marks all use the same bin centres. */
 @Composable private fun Cartesian(samples: List<Sample>, kind: Plot, accent: Color, modifier: Modifier) {
-    val c=LocalEarStatsColors.current; val measure=rememberTextMeasurer()
-    var selected by remember(samples){ mutableIntStateOf(-1) }; val n=samples.size
-    val peak=samples.maxOfOrNull { it.value } ?: 0.0
-    val low=if(kind==Plot.Volume) minOf(50.0,samples.filter { it.value>0 }.minOfOrNull { it.value } ?: 50.0) else 0.0
-    val high=maxOf(if(kind==Plot.Volume)90.0 else 1.0,peak)
-    val ticks=if(kind==Plot.Volume) listOf(60.0,80.0) else listOf(0.0,high/2,high)
-    val style=TextStyle(color=c.textSecondary,fontSize=9.sp,fontFeatureSettings="tnum")
-    val tickLabels=ticks.map { measure.measure(if(kind==Plot.Volume) it.toInt().toString() else duration(it.toLong()),style) }
-    val margin=(tickLabels.maxOfOrNull { it.size.width } ?: 0).toFloat()
+    val c = LocalEarStatsColors.current
+    val measure = rememberTextMeasurer()
+    val selectedState = remember(samples) { mutableIntStateOf(-1) }
+    val selected = selectedState.intValue
+    val n = samples.size
+    val stats = remember(samples, kind) {
+        val peak = samples.maxOfOrNull { it.value } ?: 0.0
+        val low = if (kind == Plot.Volume) minOf(50.0, samples.filter { it.value > 0 }.minOfOrNull { it.value } ?: 50.0) else 0.0
+        val high = maxOf(if (kind == Plot.Volume) 90.0 else 1.0, peak)
+        val ticks = if (kind == Plot.Volume) listOf(60.0, 80.0) else listOf(0.0, high / 2, high)
+        CartesianStats(low, high, ticks)
+    }
+    val style = remember(c.textSecondary) {
+        TextStyle(color = c.textSecondary, fontSize = 9.sp, fontFeatureSettings = "tnum")
+    }
+    val tickLabels = remember(stats.ticks, style, measure, kind) {
+        stats.ticks.map { measure.measure(if (kind == Plot.Volume) it.toInt().toString() else duration(it.toLong()), style) }
+    }
+    val margin = remember(tickLabels) { (tickLabels.maxOfOrNull { it.size.width } ?: 0).toFloat() }
     Column(modifier) {
-        Canvas(Modifier.fillMaxWidth().height(156.dp).semantics { contentDescription=samples.getOrNull(selected)?.tip ?: "统计图，${n} 个数据点" }
-            .pointerInput(samples,margin){ detectTapGestures { p -> val w=size.width-margin-8.dp.toPx(); if(n>0 && w>0 && p.x in 0f..w) selected=(p.x/w*n).toInt().coerceIn(0,n-1) } }) {
-            val w=(size.width-margin-8.dp.toPx()).coerceAtLeast(1f); val top=8.dp.toPx(); val bottom=size.height-20.dp.toPx()
-            fun y(v:Double)=bottom-((v-low)/(high-low)).coerceIn(0.0,1.0).toFloat()*(bottom-top)
-            val step=w/n.coerceAtLeast(1); fun x(i:Int)=(i+.5f)*step
-            ticks.forEachIndexed { i,t -> val yy=y(t); drawLine(c.borderHairline,Offset(0f,yy),Offset(w,yy),.75.dp.toPx()); val l=tickLabels[i];drawText(l,topLeft=Offset(w+6.dp.toPx(),yy-l.size.height/2f)) }
-            val line=Path();var last:Offset?=null
-            samples.forEachIndexed { i,s -> val p=Offset(x(i),y(s.value)); val bw=minOf(18.dp.toPx(),step*.58f)
-                when(kind){
-                    Plot.Bars -> if(s.value>0) drawRoundRect(if(selected==-1 || i==selected)accent else accent.copy(alpha=.45f),Offset(p.x-bw/2,p.y),Size(bw,bottom-p.y),CornerRadius(bw/2))
-                    Plot.Area,Plot.Volume -> if(kind==Plot.Volume && s.value<=0) last=null else {
-                        last?.let { drawLine(accent,it,p,2.dp.toPx(),StrokeCap.Round) };if(i==0)line.moveTo(p.x,p.y) else line.lineTo(p.x,p.y);last=p
-                        drawCircle(accent,if(i==selected)4.dp.toPx() else 2.dp.toPx(),p)
+        Spacer(
+            Modifier
+                .fillMaxWidth()
+                .height(156.dp)
+                .semantics { contentDescription = samples.getOrNull(selected)?.tip ?: "统计图，${n} 个数据点" }
+                .pointerInput(samples, margin) {
+                    detectTapGestures { p ->
+                        val w = size.width - margin - 8.dp.toPx()
+                        if (n > 0 && w > 0 && p.x in 0f..w) selectedState.intValue = (p.x / w * n).toInt().coerceIn(0, n - 1)
                     }
                 }
-            }
-            if(kind==Plot.Area && n>0){line.lineTo(x(n-1),bottom);line.lineTo(x(0),bottom);line.close();drawPath(line,accent.copy(alpha=.09f))}
-            // Decimate axis labels, not samples, when a daily series would collide.
-            val labels=samples.map { measure.measure(it.label,style) };val stride=ceil(((labels.maxOfOrNull { it.size.width } ?: 0)+2.dp.toPx())/step).toInt().coerceAtLeast(1)
-            labels.forEachIndexed { i,l -> if(i%stride==0) drawText(l,topLeft=Offset((x(i)-l.size.width/2f).coerceIn(0f,(w-l.size.width).coerceAtLeast(0f)),bottom+3.dp.toPx())) }
-        }
+                .drawWithCache {
+                    val borderColor = c.borderHairline
+                    val w = (size.width - margin - 8.dp.toPx()).coerceAtLeast(1f)
+                    val top = 8.dp.toPx()
+                    val bottom = size.height - 20.dp.toPx()
+                    val plotH = bottom - top
+                    val range = stats.high - stats.low
+                    val step = w / n.coerceAtLeast(1)
+                    val hairlineStroke = .75.dp.toPx()
+                    val barMaxW = minOf(18.dp.toPx(), step * .58f)
+                    val barRadius = CornerRadius(barMaxW / 2)
+                    val dotR = 2.dp.toPx()
+                    val selectedDotR = 4.dp.toPx()
+                    val lineStroke = 2.dp.toPx()
+                    val accentDim = accent.copy(alpha = .45f)
+                    val accentFill = accent.copy(alpha = .09f)
+
+                    val xs = FloatArray(n)
+                    val ys = FloatArray(n)
+                    for (i in 0 until n) {
+                        xs[i] = (i + .5f) * step
+                        val norm = if (range > 0.0) ((samples[i].value - stats.low) / range).coerceIn(0.0, 1.0).toFloat() else 0f
+                        ys[i] = bottom - norm * plotH
+                    }
+                    val tickPlacements: List<Pair<Float, Pair<TextLayoutResult, Offset>>> = stats.ticks.mapIndexed { i, t ->
+                        val norm = if (range > 0.0) ((t - stats.low) / range).coerceIn(0.0, 1.0).toFloat() else 0f
+                        val yy = bottom - norm * plotH
+                        val l = tickLabels[i]
+                        yy to (l to Offset(w + 6.dp.toPx(), yy - l.size.height / 2f))
+                    }
+                    val areaPath: Path? = if (kind == Plot.Area && n > 0) {
+                        Path().apply {
+                            moveTo(xs[0], ys[0])
+                            for (i in 1 until n) lineTo(xs[i], ys[i])
+                            lineTo(xs[n - 1], bottom)
+                            lineTo(xs[0], bottom)
+                            close()
+                        }
+                    } else null
+
+                    // Decimate axis labels, not samples, when a daily series would collide.
+                    val labelLayouts = samples.map { measure.measure(it.label, style) }
+                    val stride = ceil(((labelLayouts.maxOfOrNull { it.size.width } ?: 0) + 2.dp.toPx()) / step).toInt().coerceAtLeast(1)
+                    val placedLabels = ArrayList<Pair<TextLayoutResult, Offset>>()
+                    labelLayouts.forEachIndexed { i, l ->
+                        if (i % stride == 0) {
+                            placedLabels += l to Offset(
+                                (xs[i] - l.size.width / 2f).coerceIn(0f, (w - l.size.width).coerceAtLeast(0f)),
+                                bottom + 3.dp.toPx()
+                            )
+                        }
+                    }
+
+                    onDrawBehind {
+                        val sel = selectedState.intValue
+                        tickPlacements.forEach { (yy, label) ->
+                            drawLine(borderColor, Offset(0f, yy), Offset(w, yy), hairlineStroke)
+                            drawText(label.first, topLeft = label.second)
+                        }
+                        var lastIdx = -1
+                        for (i in 0 until n) {
+                            val px = xs[i]
+                            val py = ys[i]
+                            when (kind) {
+                                Plot.Bars -> if (samples[i].value > 0) {
+                                    drawRoundRect(
+                                        color = if (sel == -1 || i == sel) accent else accentDim,
+                                        topLeft = Offset(px - barMaxW / 2, py),
+                                        size = Size(barMaxW, bottom - py),
+                                        cornerRadius = barRadius
+                                    )
+                                }
+                                Plot.Area, Plot.Volume -> {
+                                    if (kind == Plot.Volume && samples[i].value <= 0) {
+                                        lastIdx = -1
+                                    } else {
+                                        if (lastIdx >= 0) drawLine(accent, Offset(xs[lastIdx], ys[lastIdx]), Offset(px, py), lineStroke, StrokeCap.Round)
+                                        lastIdx = i
+                                        drawCircle(accent, if (i == sel) selectedDotR else dotR, Offset(px, py))
+                                    }
+                                }
+                            }
+                        }
+                        if (areaPath != null) drawPath(areaPath, accentFill)
+                        placedLabels.forEach { (l, topLeft) -> drawText(l, topLeft = topLeft) }
+                    }
+                }
+        )
         samples.getOrNull(selected)?.let { Tip(it.tip) }; if(n==0) Caption("暂无记录")
     }
 }
@@ -168,47 +294,122 @@ private fun BarChartPoint.sample()=Sample(label,durationMs.toDouble(),"$fullLabe
 
 @Composable fun MiniSparkBars(values: List<Float>, accentColor: Color, modifier: Modifier = Modifier) {
     val track=LocalEarStatsColors.current.barTrack
-    Canvas(modifier.fillMaxWidth().height(32.dp)) {
-        // Aggregate long histories into pixel-sized bins rather than subpixel bars.
-        val count=min(values.size,(size.width/4.dp.toPx()).toInt().coerceAtLeast(1)); val step=size.width/count.coerceAtLeast(1)
-        repeat(count){ i -> val a=i*values.size/count; val b=(i+1)*values.size/count;val v=values.subList(a,b).average().toFloat().coerceIn(0f,1f);val h=maxOf(1.dp.toPx(),size.height*v);drawRoundRect(if(v==0f)track else accentColor,Offset((i+.18f)*step,size.height-h),Size(step*.64f,h),CornerRadius(step*.32f)) }
-    }
+    Spacer(
+        modifier.fillMaxWidth().height(32.dp).drawWithCache {
+            // Aggregate long histories into pixel-sized bins rather than subpixel bars.
+            val count=min(values.size,(size.width/4.dp.toPx()).toInt().coerceAtLeast(1))
+            val bins=FloatArray(count)
+            for(i in 0 until count){
+                val a=i*values.size/count; val b=(i+1)*values.size/count
+                var sum=0f
+                for(j in a until b) sum+=values[j]
+                bins[i]=if(b>a) (sum/(b-a)).coerceIn(0f,1f) else 0f
+            }
+            val step=size.width/count.coerceAtLeast(1)
+            val minH=1.dp.toPx(); val h=size.height
+            val barRadius=CornerRadius(step*.32f); val barW=step*.64f
+            onDrawBehind {
+                for(i in 0 until count){
+                    val v=bins[i]; val barH=maxOf(minH,h*v)
+                    drawRoundRect(if(v==0f)track else accentColor,Offset((i+.18f)*step,h-barH),Size(barW,barH),barRadius)
+                }
+            }
+        }
+    )
 }
 @Composable fun DotProgressStrip(filled: Int, total: Int, accentColor: Color, modifier: Modifier = Modifier) {
     val track=LocalEarStatsColors.current.barTrack
-    Canvas(modifier.fillMaxWidth().height(10.dp).semantics { contentDescription="$filled / $total" }) {
-        val count=minOf(total,(size.width/5.dp.toPx()).toInt()).coerceAtLeast(0); val step=size.width/count.coerceAtLeast(1)
-        repeat(count){drawCircle(if(it<count*filled.toFloat()/total)accentColor else track,minOf(3.dp.toPx(),step*.34f,size.height/2),Offset(step*(it+.5f),center.y))}
-    }
+    Spacer(
+        modifier.fillMaxWidth().height(10.dp).semantics { contentDescription="$filled / $total" }.drawWithCache {
+            val count=minOf(total,(size.width/5.dp.toPx()).toInt()).coerceAtLeast(0); val step=size.width/count.coerceAtLeast(1)
+            val r=minOf(3.dp.toPx(),step*.34f,size.height/2); val cy=size.height/2f
+            val threshold=if(total!=0) count*filled.toFloat()/total else 0f
+            onDrawBehind {
+                repeat(count){drawCircle(if(it<threshold)accentColor else track,r,Offset(step*(it+.5f),cy))}
+            }
+        }
+    )
 }
 
+private class HeatCell(val year: Int, val month: Int, val level: Int, val durationMs: Long)
+
 @Composable fun ListeningHeatmap(years: List<Int>, cells: List<HeatmapCell>, accentColor: Color, modifier: Modifier = Modifier) {
-    val c=LocalEarStatsColors.current; val data=remember(cells){ cells.associateBy { it.year to it.month } }; var chosen by remember(years){ mutableStateOf<Pair<Int,Int>?>(null) }
+    val c=LocalEarStatsColors.current
+    val data=remember(cells){ cells.associateBy { it.year to it.month } }
+    var chosen by remember(years){ mutableStateOf<Pair<Int,Int>?>(null) }
+    val shape=remember{ RoundedCornerShape(3.dp) }
+    val rows=remember(years,data){
+        years.map { year -> calendarMonths.map { month ->
+            val cell=data[year to month]
+            HeatCell(year,month,ceil((cell?.intensity ?: 0f).coerceIn(0f,1f)*4).toInt(),cell?.durationMs ?: 0L)
+        } }
+    }
     Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){ Spacer(Modifier.width(34.dp));(1..12).forEach { Box(Modifier.weight(1f),contentAlignment=Alignment.Center){Caption("$it")} } }
-        years.forEach { year -> Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
-            Box(Modifier.width(34.dp)){Caption("$year")}; (1..12).forEach { month -> val key=year to month;val cell=data[key]; val level=ceil((cell?.intensity ?: 0f).coerceIn(0f,1f)*4).toInt(); val shape=RoundedCornerShape(3.dp)
-                Spacer(Modifier.weight(1f).aspectRatio(1f).clip(shape).background(c.barTrack).background(accentColor.copy(alpha=level/4f)).then(if(chosen==key)Modifier.border(1.dp,c.textPrimary,shape) else Modifier).clickable { chosen=key }.semantics { contentDescription="$year 年 $month 月 ${duration(cell?.durationMs ?: 0L)}" })
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){ Spacer(Modifier.width(34.dp));calendarMonths.forEach { Box(Modifier.weight(1f),contentAlignment=Alignment.Center){Caption("$it")} } }
+        years.forEachIndexed { rowIdx, year -> Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+            Box(Modifier.width(34.dp)){Caption("$year")}; rows[rowIdx].forEach { cell -> val key=cell.year to cell.month
+                Spacer(Modifier.weight(1f).aspectRatio(1f).clip(shape).background(c.barTrack).background(accentColor.copy(alpha=cell.level/4f)).then(if(chosen==key)Modifier.border(1.dp,c.textPrimary,shape) else Modifier).clickable { chosen=key }.semantics { contentDescription="${cell.year} 年 ${cell.month} 月 ${duration(cell.durationMs)}" })
             }
         } }; chosen?.let { Tip("${it.first} 年 ${it.second} 月 · ${duration(data[it]?.durationMs ?: 0L)}") }
     }
 }
 
 @Composable fun HourlyRadialClockChart(buckets: List<HourlyBucket>, peakHour: Int, accentColor: Color, modifier: Modifier = Modifier) {
-    val c=LocalEarStatsColors.current;val measurer=rememberTextMeasurer();var picked by remember(buckets){mutableIntStateOf(-1)}
-    Column(modifier,horizontalAlignment=Alignment.CenterHorizontally){ Canvas(Modifier.fillMaxWidth().height(172.dp).pointerInput(buckets){ detectTapGestures { val p=it-Offset(size.width/2f,size.height/2f);picked=((atan2(p.x,-p.y)*12/PI).roundToInt()+24)%24 } }) {
-        val r=size.minDimension*.47f;drawCircle(c.innerSurface,r*.54f);drawCircle(c.borderHairline,r*.54f,style=androidx.compose.ui.graphics.drawscope.Stroke(.75.dp.toPx()))
-        fun at(h:Int,length:Float):Offset { val a=h*PI/12;return center+Offset(sin(a).toFloat()*length,-cos(a).toFloat()*length) }
-        for(h in 0..23){ val f=buckets.find { it.hour==h }?.fractionOfPeak?.coerceIn(0f,1f) ?: 0f;val a=at(h,r*.64f);drawLine(c.barTrack,a,at(h,r),3.dp.toPx(),StrokeCap.Round);if(f>0)drawLine(if(h==peakHour || h==picked)accentColor else accentColor.copy(alpha=.55f),a,at(h,r*(.64f+.36f*f)),3.dp.toPx(),StrokeCap.Round) }
-        for(h in listOf(0,6,12,18)){val l=measurer.measure("$h",TextStyle(color=c.textSecondary,fontSize=10.sp,fontFeatureSettings="tnum"));drawText(l,topLeft=at(h,r*.38f)-Offset(l.size.width/2f,l.size.height/2f))}
-    };if(picked>=0) Tip("$picked:00 · ${duration(buckets.find { it.hour==picked }?.durationMs ?: 0L)}") }
+    val c=LocalEarStatsColors.current
+    val measurer=rememberTextMeasurer()
+    val pickedState=remember(buckets){mutableIntStateOf(-1)}
+    val picked=pickedState.intValue
+    val fractions=remember(buckets){ val byHour=buckets.associateBy { it.hour }; FloatArray(24){ h -> byHour[h]?.fractionOfPeak?.coerceIn(0f,1f) ?: 0f } }
+    val durations=remember(buckets){ val byHour=buckets.associateBy { it.hour }; LongArray(24){ h -> byHour[h]?.durationMs ?: 0L } }
+    val dimAccent=remember(accentColor){ accentColor.copy(alpha=.55f) }
+    val labelStyle=remember(c.textSecondary){ TextStyle(color=c.textSecondary,fontSize=10.sp,fontFeatureSettings="tnum") }
+    Column(modifier,horizontalAlignment=Alignment.CenterHorizontally){
+        Spacer(
+            Modifier.fillMaxWidth().height(172.dp)
+                .pointerInput(buckets){ detectTapGestures { val p=it-Offset(size.width/2f,size.height/2f);pickedState.intValue=((atan2(p.x,-p.y)*12/PI).roundToInt()+24)%24 } }
+                .drawWithCache {
+                    val r=size.minDimension*.47f; val innerR=r*.54f; val centerOffset=Offset(size.width/2f,size.height/2f)
+                    val innerFill=c.innerSurface; val border=c.borderHairline; val track=c.barTrack
+                    val borderStroke=Stroke(.75.dp.toPx()); val tickW=3.dp.toPx(); val startR=r*.64f
+                    val startPoints=Array(24){ h -> val a=h*PI/12; centerOffset+Offset(sin(a).toFloat()*startR,-cos(a).toFloat()*startR) }
+                    val trackEnds=Array(24){ h -> val a=h*PI/12; centerOffset+Offset(sin(a).toFloat()*r,-cos(a).toFloat()*r) }
+                    val dirX=FloatArray(24){ h -> sin(h*PI/12).toFloat() }
+                    val dirY=FloatArray(24){ h -> (-cos(h*PI/12)).toFloat() }
+                    val axisLabels=clockAxisHours.map { h ->
+                        val l=measurer.measure("$h",labelStyle)
+                        val a=h*PI/12
+                        l to (centerOffset+Offset(sin(a).toFloat()*(r*.38f),-cos(a).toFloat()*(r*.38f))-Offset(l.size.width/2f,l.size.height/2f))
+                    }
+                    onDrawBehind {
+                        val sel=pickedState.intValue
+                        drawCircle(innerFill,innerR,centerOffset);drawCircle(border,innerR,centerOffset,style=borderStroke)
+                        for(h in 0..23){
+                            val f=fractions[h]
+                            drawLine(track,startPoints[h],trackEnds[h],tickW,StrokeCap.Round)
+                            if(f>0f){
+                                val len=r*(.64f+.36f*f)
+                                val end=centerOffset+Offset(dirX[h]*len,dirY[h]*len)
+                                drawLine(if(h==peakHour || h==sel)accentColor else dimAccent,startPoints[h],end,tickW,StrokeCap.Round)
+                            }
+                        }
+                        axisLabels.forEach { (l,topLeft) -> drawText(l,topLeft=topLeft) }
+                    }
+                }
+        )
+        if(picked>=0) Tip("$picked:00 · ${duration(durations[picked])}")
+    }
 }
 @Composable fun WeekdayDistributionStrip(buckets: List<WeekdayBucket>, accentColor: Color, modifier: Modifier = Modifier) {
-    val c=LocalEarStatsColors.current; var picked by remember(buckets){mutableIntStateOf(-1)}
-    Column(modifier){ Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){ for(day in 1..7){ val b=buckets.find { it.dayOfWeek==day }; val f=b?.fractionOfPeak?.coerceIn(0f,1f) ?: 0f
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(5.dp)).clickable { picked=day },horizontalAlignment=Alignment.CenterHorizontally){
-            Box(Modifier.width(9.dp).height(48.dp).background(c.barTrack,CircleShape),contentAlignment=Alignment.BottomCenter){Spacer(Modifier.fillMaxWidth().fillMaxHeight(f).background(accentColor,CircleShape))}; Caption(b?.label ?: "周${"一二三四五六日"[day-1]}") }
-    } };buckets.find { it.dayOfWeek==picked }?.let { Tip("${it.label} · ${duration(it.durationMs)}") } }
+    val c=LocalEarStatsColors.current
+    val pickedState=remember(buckets){mutableIntStateOf(-1)}
+    val picked=pickedState.intValue
+    val byDay=remember(buckets){ buckets.associateBy { it.dayOfWeek } }
+    val cellShape=remember{ RoundedCornerShape(5.dp) }
+    val barShape=remember{ CircleShape }
+    Column(modifier){ Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){ for(day in 1..7){ val b=byDay[day]; val f=b?.fractionOfPeak?.coerceIn(0f,1f) ?: 0f
+        Column(Modifier.weight(1f).clip(cellShape).clickable { pickedState.intValue=day },horizontalAlignment=Alignment.CenterHorizontally){
+            Box(Modifier.width(9.dp).height(48.dp).background(c.barTrack,barShape),contentAlignment=Alignment.BottomCenter){Spacer(Modifier.fillMaxWidth().fillMaxHeight(f).background(accentColor,barShape))}; Caption(b?.label ?: "周${weekdayShortNames[day-1]}") }
+    } };byDay[picked]?.let { Tip("${it.label} · ${duration(it.durationMs)}") } }
 }
 private data class HourlyTimelineSlot(
     val hour: Int,
@@ -251,12 +452,15 @@ fun TodayTimelineBar(
         }
     }
     val defaultHour = remember(slots) { slots.indexOfLast { it.wearMinutes > 0.01f } }
-    var selectedHour by remember(slots) { mutableIntStateOf(defaultHour) }
+    val selectedState = remember(slots) { mutableIntStateOf(defaultHour) }
+    val selectedHour = selectedState.intValue
     val measurer = rememberTextMeasurer()
-
-    Column(modifier) {
-        val activeSlot = slots.getOrNull(selectedHour)
-        val headerText = if (activeSlot != null && activeSlot.wearMinutes > 0.01f) {
+    val guideStyle = remember(c.textTertiary) {
+        TextStyle(color = c.textTertiary, fontSize = 9.sp, fontFeatureSettings = "tnum")
+    }
+    val activeSlot = slots.getOrNull(selectedHour)
+    val headerText = remember(activeSlot, defaultHour, selectedHour) {
+        if (activeSlot != null && activeSlot.wearMinutes > 0.01f) {
             val wMin = kotlin.math.max(1, activeSlot.wearMinutes.roundToInt())
             val mMin = activeSlot.musicMinutes.roundToInt()
             val dev = activeSlot.devices.firstOrNull()?.let { " · $it" }.orEmpty()
@@ -266,6 +470,9 @@ fun TodayTimelineBar(
         } else {
             "%02d:00–%02d:00  无佩戴记录 · 轻点任意小时柱查看".format(selectedHour.coerceIn(0, 23), (selectedHour.coerceIn(0, 23) + 1) % 24)
         }
+    }
+
+    Column(modifier) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -282,7 +489,7 @@ fun TodayTimelineBar(
             )
         }
         Spacer(Modifier.height(10.dp))
-        Canvas(
+        Spacer(
             Modifier
                 .fillMaxWidth()
                 .height(104.dp)
@@ -290,86 +497,100 @@ fun TodayTimelineBar(
                     detectTapGestures { offset ->
                         val rightAxisW = 30.dp.toPx()
                         val chartW = (size.width - rightAxisW).coerceAtLeast(1f)
-                        val idx = ((offset.x / chartW) * 24f).toInt().coerceIn(0, 23)
-                        selectedHour = idx
+                        selectedState.intValue = ((offset.x / chartW) * 24f).toInt().coerceIn(0, 23)
                     }
                 }
-        ) {
-            val rightAxisW = 30.dp.toPx()
-            val chartW = (size.width - rightAxisW).coerceAtLeast(1f)
-            val topPad = 6.dp.toPx()
-            val bottomPad = 6.dp.toPx()
-            val chartH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
-            val slotW = chartW / 24f
-            val barW = (slotW * 0.54f).coerceIn(3.dp.toPx(), 10.dp.toPx())
-            val corner = CornerRadius(barW / 2f, barW / 2f)
+                .drawWithCache {
+                    val rightAxisW = 30.dp.toPx()
+                    val chartW = (size.width - rightAxisW).coerceAtLeast(1f)
+                    val topPad = 6.dp.toPx()
+                    val bottomPad = 6.dp.toPx()
+                    val chartH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+                    val slotW = chartW / 24f
+                    val barW = (slotW * 0.54f).coerceIn(3.dp.toPx(), 10.dp.toPx())
+                    val corner = CornerRadius(barW / 2f, barW / 2f)
+                    val guideColor = c.borderHairline.copy(alpha = 0.55f)
+                    val dividerColor = c.borderHairline.copy(alpha = 0.35f)
+                    val guideStroke = 0.75.dp.toPx()
+                    val slotBg = c.barTrack.copy(alpha = 0.48f)
+                    val selectionBg = musicColor.copy(alpha = 0.12f)
+                    val wearDim = wearColor.copy(alpha = 0.82f)
+                    val selectionInset = 1.dp.toPx()
+                    val selectionGrow = 2.dp.toPx()
+                    val selectionCorner = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+                    val minWearPx = 6.dp.toPx()
+                    val minMusicPx = 5.dp.toPx()
 
-            // Reference horizontal guides (60m, 30m, 0m)
-            listOf(1f to "60m", 0.5f to "30m", 0f to "0m").forEach { (ratio, label) ->
-                val y = topPad + chartH * (1f - ratio)
-                drawLine(c.borderHairline.copy(alpha = 0.55f), Offset(0f, y), Offset(chartW, y), strokeWidth = 0.75.dp.toPx())
-                val text = measurer.measure(label, TextStyle(color = c.textTertiary, fontSize = 9.sp, fontFeatureSettings = "tnum"))
-                drawText(text, topLeft = Offset(chartW + 5.dp.toPx(), y - text.size.height / 2f))
-            }
+                    val guideLines = timelineGuides.map { (ratio, label) ->
+                        val y = topPad + chartH * (1f - ratio)
+                        val text = measurer.measure(label, guideStyle)
+                        Triple(y, text, Offset(chartW + 5.dp.toPx(), y - text.size.height / 2f))
+                    }
+                    val dividerXs = FloatArray(timelineDividerHours.size) { idx -> timelineDividerHours[idx] * slotW }
+                    val wearHeights = FloatArray(24) { h ->
+                        val wMin = slots[h].wearMinutes
+                        if (wMin > 0.01f) ((wMin / 60f) * chartH).coerceAtLeast(minWearPx).coerceAtMost(chartH) else 0f
+                    }
+                    val musicHeights = FloatArray(24) { h ->
+                        val mMin = slots[h].musicMinutes
+                        if (mMin > 0.01f) ((mMin / 60f) * chartH).coerceAtLeast(minMusicPx).coerceAtMost(chartH) else 0f
+                    }
 
-            // 6-hour subtle vertical dividers
-            listOf(6, 12, 18).forEach { mark ->
-                val x = mark * slotW
-                drawLine(c.borderHairline.copy(alpha = 0.35f), Offset(x, topPad), Offset(x, topPad + chartH), strokeWidth = 0.75.dp.toPx())
-            }
-
-            // 24 hourly rounded columns
-            slots.forEach { slot ->
-                val cx = (slot.hour + 0.5f) * slotW
-                val left = cx - barW / 2f
-                val isSelected = slot.hour == selectedHour
-
-                if (isSelected) {
-                    drawRoundRect(
-                        color = musicColor.copy(alpha = 0.12f),
-                        topLeft = Offset(slot.hour * slotW + 1.dp.toPx(), topPad - 2.dp.toPx()),
-                        size = Size((slotW - 2.dp.toPx()).coerceAtLeast(2f), chartH + 4.dp.toPx()),
-                        cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
-                    )
+                    onDrawBehind {
+                        val selHour = selectedState.intValue
+                        guideLines.forEach { (y, text, labelTopLeft) ->
+                            drawLine(guideColor, Offset(0f, y), Offset(chartW, y), strokeWidth = guideStroke)
+                            drawText(text, topLeft = labelTopLeft)
+                        }
+                        for (x in dividerXs) {
+                            drawLine(dividerColor, Offset(x, topPad), Offset(x, topPad + chartH), strokeWidth = guideStroke)
+                        }
+                        for (h in 0 until 24) {
+                            val cx = (h + 0.5f) * slotW
+                            val left = cx - barW / 2f
+                            val isSelected = h == selHour
+                            if (isSelected) {
+                                drawRoundRect(
+                                    color = selectionBg,
+                                    topLeft = Offset(h * slotW + selectionInset, topPad - selectionGrow),
+                                    size = Size((slotW - 2 * selectionInset).coerceAtLeast(2f), chartH + 2 * selectionGrow),
+                                    cornerRadius = selectionCorner
+                                )
+                            }
+                            drawRoundRect(
+                                color = slotBg,
+                                topLeft = Offset(left, topPad),
+                                size = Size(barW, chartH),
+                                cornerRadius = corner
+                            )
+                            val wh = wearHeights[h]
+                            if (wh > 0f) {
+                                drawRoundRect(
+                                    color = if (isSelected) wearColor else wearDim,
+                                    topLeft = Offset(left, topPad + chartH - wh),
+                                    size = Size(barW, wh),
+                                    cornerRadius = corner
+                                )
+                            }
+                            val mh = musicHeights[h]
+                            if (mh > 0f) {
+                                drawRoundRect(
+                                    color = musicColor,
+                                    topLeft = Offset(left, topPad + chartH - mh),
+                                    size = Size(barW, mh),
+                                    cornerRadius = corner
+                                )
+                            }
+                        }
+                    }
                 }
-
-                // Faint background slot capsule
-                drawRoundRect(
-                    color = c.barTrack.copy(alpha = 0.48f),
-                    topLeft = Offset(left, topPad),
-                    size = Size(barW, chartH),
-                    cornerRadius = corner
-                )
-
-                // Wear bar (ensuring even short 1-min sessions are clearly visible!)
-                if (slot.wearMinutes > 0.01f) {
-                    val hPx = ((slot.wearMinutes / 60f) * chartH).coerceAtLeast(6.dp.toPx()).coerceAtMost(chartH)
-                    drawRoundRect(
-                        color = if (isSelected) wearColor else wearColor.copy(alpha = 0.82f),
-                        topLeft = Offset(left, topPad + chartH - hPx),
-                        size = Size(barW, hPx),
-                        cornerRadius = corner
-                    )
-                }
-
-                // Music bar overlay from bottom
-                if (slot.musicMinutes > 0.01f) {
-                    val mPx = ((slot.musicMinutes / 60f) * chartH).coerceAtLeast(5.dp.toPx()).coerceAtMost(chartH)
-                    drawRoundRect(
-                        color = musicColor,
-                        topLeft = Offset(left, topPad + chartH - mPx),
-                        size = Size(barW, mPx),
-                        cornerRadius = corner
-                    )
-                }
-            }
-        }
+        )
         Spacer(Modifier.height(4.dp))
         Row(
             Modifier.fillMaxWidth().padding(end = 30.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            listOf("00:00", "06:00", "12:00", "18:00", "24:00").forEach { Caption(it) }
+            timelineAxisLabels.forEach { Caption(it) }
         }
     }
 }

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="160dp" android:height="54dp"
+            android:viewportWidth="160" android:viewportHeight="54">
+            <path android:name="gossamer"
+                android:pathData="M8,27 C14,26.15 20,26.79 26,28.67 C32,30.54 38,33.48 44,35.32 C50,37.16 56,37.69 62,36.11 C68,34.52 74,30.9 80,27.13 C86,23.35 92,19.68 98,18.03 C104,16.39 110,16.83 116,18.63 C122,20.42 128,23.35 134,25.24 C140,27.14 146,27.82 152,27 C146,25.58 140,24.11 134,24.14 C128,24.17 122,25.77 116,28.27 C110,30.77 104,33.99 98,35.9 C92,37.82 86,38.26 80,36.83 C74,35.41 68,32.2 62,29.06 C56,25.93 50,23.08 44,21.95 C38,20.83 32,21.45 26,22.85 C20,24.25 14,26.22 8,27 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#005BD7C5" />
+                        <item android:offset="0.21" android:color="#385BD7C5" />
+                        <item android:offset="0.44" android:color="#52A5E8D9" />
+                        <item android:offset="0.79" android:color="#4FFAB980" />
+                        <item android:offset="1" android:color="#00FAB980" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:name="mint"
+                android:strokeWidth="2.35" android:strokeLineCap="round"
+                android:pathData="M8,27 C14,26.15 20,26.79 26,28.67 C32,30.54 38,33.48 44,35.32 C50,37.16 56,37.69 62,36.11 C68,34.52 74,30.9 80,27.13 C86,23.35 92,19.68 98,18.03 C104,16.39 110,16.83 116,18.63 C122,20.42 128,23.35 134,25.24 C140,27.14 146,27.82 152,27">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#0052A9B5" />
+                        <item android:offset="0.21" android:color="#C252A9B5" />
+                        <item android:offset="0.38" android:color="#F6AFF2E3" />
+                        <item android:offset="0.79" android:color="#D56D9ECD" />
+                        <item android:offset="1" android:color="#006D9ECD" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:name="apricot"
+                android:strokeWidth="2" android:strokeLineCap="round"
+                android:pathData="M8,27 C14,26.22 20,24.25 26,22.85 C32,21.45 38,20.83 44,21.95 C50,23.08 56,25.93 62,29.06 C68,32.2 74,35.41 80,36.83 C86,38.26 92,37.82 98,35.9 C104,33.99 110,30.77 116,28.27 C122,25.77 128,24.17 134,24.14 C140,24.11 146,25.58 152,27">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#008496CF" />
+                        <item android:offset="0.21" android:color="#B68496CF" />
+                        <item android:offset="0.61" android:color="#F7FFE0BE" />
+                        <item android:offset="0.79" android:color="#DDE39C76" />
+                        <item android:offset="1" android:color="#00E39C76" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </vector>
+    </aapt:attr>
+
+    <target android:name="gossamer">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="3000" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,27 C14,26.15 20,26.79 26,28.67 C32,30.54 38,33.48 44,35.32 C50,37.16 56,37.69 62,36.11 C68,34.52 74,30.9 80,27.13 C86,23.35 92,19.68 98,18.03 C104,16.39 110,16.83 116,18.63 C122,20.42 128,23.35 134,25.24 C140,27.14 146,27.82 152,27 C146,25.58 140,24.11 134,24.14 C128,24.17 122,25.77 116,28.27 C110,30.77 104,33.99 98,35.9 C92,37.82 86,38.26 80,36.83 C74,35.41 68,32.2 62,29.06 C56,25.93 50,23.08 44,21.95 C38,20.83 32,21.45 26,22.85 C20,24.25 14,26.22 8,27 Z"
+                android:valueTo="M8,27 C14,25.88 20,25.71 26,26.93 C32,28.15 38,30.69 44,32.88 C50,35.07 56,36.7 62,36.45 C68,36.19 74,34.03 80,31.02 C86,28.01 92,24.36 98,22.04 C104,19.72 110,18.86 116,19.57 C122,20.28 128,22.42 134,24.2 C140,25.99 146,27.22 152,27 C146,25.82 140,25.07 134,25.68 C128,26.29 122,28.25 116,30.44 C110,32.64 104,34.88 98,35.62 C92,36.35 86,35.5 80,33.39 C74,31.28 68,28.05 62,25.51 C56,22.96 50,21.27 44,21.1 C38,20.94 32,22.27 26,23.77 C20,25.27 14,26.76 8,27 Z" />
+        </aapt:attr>
+    </target>
+    <target android:name="mint">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="3000" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,27 C14,26.15 20,26.79 26,28.67 C32,30.54 38,33.48 44,35.32 C50,37.16 56,37.69 62,36.11 C68,34.52 74,30.9 80,27.13 C86,23.35 92,19.68 98,18.03 C104,16.39 110,16.83 116,18.63 C122,20.42 128,23.35 134,25.24 C140,27.14 146,27.82 152,27"
+                android:valueTo="M8,27 C14,25.88 20,25.71 26,26.93 C32,28.15 38,30.69 44,32.88 C50,35.07 56,36.7 62,36.45 C68,36.19 74,34.03 80,31.02 C86,28.01 92,24.36 98,22.04 C104,19.72 110,18.86 116,19.57 C122,20.28 128,22.42 134,24.2 C140,25.99 146,27.22 152,27" />
+        </aapt:attr>
+    </target>
+    <target android:name="apricot">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="3000" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,27 C14,26.22 20,24.25 26,22.85 C32,21.45 38,20.83 44,21.95 C50,23.08 56,25.93 62,29.06 C68,32.2 74,35.41 80,36.83 C86,38.26 92,37.82 98,35.9 C104,33.99 110,30.77 116,28.27 C122,25.77 128,24.17 134,24.14 C140,24.11 146,25.58 152,27"
+                android:valueTo="M8,27 C14,26.76 20,25.27 26,23.77 C32,22.27 38,20.94 44,21.1 C50,21.27 56,22.96 62,25.51 C68,28.05 74,31.28 80,33.39 C86,35.5 92,36.35 98,35.62 C104,34.88 110,32.64 116,30.44 C122,28.25 128,26.29 134,25.68 C140,25.07 146,25.82 152,27" />
+        </aapt:attr>
+    </target>
+</animated-vector>

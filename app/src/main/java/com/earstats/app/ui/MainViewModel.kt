@@ -46,11 +46,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val tab = MutableStateFlow(0)
     private val refresh = MutableStateFlow(0L)
     private val writeLock = Mutex()
+    private data class HeavySnapshot(
+        val settings: AppSettingsState,
+        val query: Query,
+        val stats: StatsAggregator,
+        val personalRecords: PersonalRecords?,
+        val periodStats: PeriodStats?,
+        val moodSummary: MoodSummary?,
+        val allDevices: List<HeadphoneDevice>,
+        val deviceDetailStats: DeviceDetailStats?,
+        val devicesOverview: List<DeviceOverviewItem>,
+        val devicePeriodDetailStats: DevicePeriodDetailStats?,
+        val storageBytes: Long,
+        val earEcho: EarEcho?,
+        val nightDriftCandidate: NightDriftCandidate?
+    )
+
     private val snapshots = flow {
         val r = repo.await()
-        emitAll(combine(query, refresh, r.changeTick, r.activeState) { q, _, _, active ->
+        val heavyFlow = combine(query, refresh, r.changeTick) { q, _, _ ->
             val stats = r.analytics()
-            val curSettings = r.prefs.settings()
+            HeavySnapshot(
+                settings = r.prefs.settings(),
+                query = q,
+                stats = stats,
+                personalRecords = stats.personalRecords(q.mode),
+                periodStats = stats.periodStats(q.period, q.mode, q.offset),
+                moodSummary = r.moodSummary(),
+                allDevices = r.devices(),
+                deviceDetailStats = q.id?.let(stats::deviceDetailStats),
+                devicesOverview = stats.deviceOverviewStats(),
+                devicePeriodDetailStats = q.id?.let { stats.devicePeriodDetailStats(it, q.detailPeriod, q.detailMode, q.detailOffset) },
+                storageBytes = r.currentStorageBytes(),
+                earEcho = r.earEchoForToday(),
+                nightDriftCandidate = r.nightDriftCandidate()
+            )
+        }
+        emitAll(combine(heavyFlow, r.activeState) { h, active ->
+            val q = h.query
+            val curSettings = h.settings
             val (restStatus, _) = EarRestController.evaluate(
                 isConnected = active.isConnected,
                 sessionStartMs = active.wearStartTime,
@@ -61,18 +95,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 dismissedSessionStartMs = r.prefs.earRestDismissedSessionStartMs,
                 prevState = EarRestState()
             )
-            MainUiState(curSettings, metricMode=q.mode, period=q.period, periodOffset=q.offset,
-                selectedDeviceId=q.id, activeState=active, todaySummary=stats.todaySummary(active),
-                personalRecords=stats.personalRecords(q.mode), periodStats=stats.periodStats(q.period,q.mode,q.offset),
-                moodSummary=r.moodSummary(), allDevices=r.devices(), deviceDetailStats=q.id?.let(stats::deviceDetailStats),
-                devicesMetricMode=q.devicesMode, devicesOverview=stats.deviceOverviewStats(),
-                deviceDetailPeriod=q.detailPeriod, deviceDetailOffset=q.detailOffset, deviceDetailMetricMode=q.detailMode,
-                devicePeriodDetailStats=q.id?.let { stats.devicePeriodDetailStats(it, q.detailPeriod, q.detailMode, q.detailOffset) },
-                storageBytes=r.currentStorageBytes(),
-                recentTracks=r.recentTracks(active.device?.deviceId, limit = 8),
-                earEcho=r.earEchoForToday(),
-                nightDriftCandidate=r.nightDriftCandidate(),
-                earRestStatus=restStatus)
+            MainUiState(
+                settings = curSettings,
+                metricMode = q.mode,
+                period = q.period,
+                periodOffset = q.offset,
+                selectedDeviceId = q.id,
+                activeState = active,
+                todaySummary = h.stats.todaySummary(active),
+                personalRecords = h.personalRecords,
+                periodStats = h.periodStats,
+                moodSummary = h.moodSummary,
+                allDevices = h.allDevices,
+                deviceDetailStats = h.deviceDetailStats,
+                devicesMetricMode = q.devicesMode,
+                devicesOverview = h.devicesOverview,
+                deviceDetailPeriod = q.detailPeriod,
+                deviceDetailOffset = q.detailOffset,
+                deviceDetailMetricMode = q.detailMode,
+                devicePeriodDetailStats = h.devicePeriodDetailStats,
+                storageBytes = h.storageBytes,
+                recentTracks = r.recentTracks(active.device?.deviceId, limit = 8),
+                earEcho = h.earEcho,
+                nightDriftCandidate = h.nightDriftCandidate,
+                earRestStatus = restStatus
+            )
         })
     }.flowOn(Dispatchers.IO)
     val uiState: StateFlow<MainUiState> = snapshots.onStart { emit(initial) }.combine(tab) { s,t -> s.copy(selectedTab=t) }
@@ -150,6 +197,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateTrackAllMediaAsMusic(enabled: Boolean) = setting { copy(trackAllMediaAsMusic=enabled) }
     fun updateDemoModeEnabled(enabled: Boolean) = mutate { it.setDemoModeEnabled(enabled) }
     fun updateLiveNotificationRichStyle(enabled: Boolean) = setting { copy(liveNotificationRichStyle = enabled) }
+    fun updateNotificationVisualizerStyle(style: NotificationVisualizerStyle) = setting { copy(notificationVisualizerStyle = style) }
     fun updateEarRestIntervalMinutes(minutes: Int) = mutate {
         val valid = if (minutes in setOf(0, 45, 60, 90)) minutes else 0
         it.prefs.earRestSnoozeUntilMs = 0L

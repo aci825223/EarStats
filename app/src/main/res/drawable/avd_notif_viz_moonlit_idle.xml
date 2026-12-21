@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="160dp" android:height="54dp"
+            android:viewportWidth="160" android:viewportHeight="54">
+            <path android:name="lilac"
+                android:strokeWidth="1.9" android:strokeLineCap="round"
+                android:pathData="M8,27 C14,27.26 20,28.33 26,28.41 C32,28.48 38,26.93 44,24.58 C50,22.22 56,19.77 62,20.56 C68,21.34 74,25.51 80,29.38 C86,33.25 92,35.84 98,35.05 C104,34.25 110,30.57 116,28.08 C122,25.59 128,24.76 134,25.23 C140,25.7 146,26.74 152,27">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#00A6A4D7" />
+                        <item android:offset="0.21" android:color="#96A6A4D7" />
+                        <item android:offset="0.6" android:color="#D8C6B4FA" />
+                        <item android:offset="0.79" android:color="#C58181CB" />
+                        <item android:offset="1" android:color="#008181CB" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:name="mist"
+                android:strokeWidth="2.15" android:strokeLineCap="round"
+                android:pathData="M8,27 C14,26.91 20,26.19 26,24.84 C32,23.48 38,21.88 44,22.45 C50,23.02 56,26.03 62,29.51 C68,32.98 74,36.26 80,36.43 C86,36.6 92,33.64 98,30.32 C104,27 110,23.98 116,23.32 C122,22.67 128,24.12 134,25.33 C140,26.53 146,27.09 152,27">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#006499C6" />
+                        <item android:offset="0.21" android:color="#BB6499C6" />
+                        <item android:offset="0.39" android:color="#ED97CFF9" />
+                        <item android:offset="0.79" android:color="#C37A9CD9" />
+                        <item android:offset="1" android:color="#007A9CD9" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:name="moon"
+                android:strokeWidth="2.45" android:strokeLineCap="round"
+                android:pathData="M8,27 C14,26.85 20,26.58 26,27.84 C32,29.11 38,31.94 44,33.13 C50,34.33 56,33.09 62,29.41 C68,25.73 74,20.29 80,18.09 C86,15.9 92,17.45 98,20.9 C104,24.36 110,28.76 116,30.33 C122,31.89 128,30.75 134,29.41 C140,28.06 146,27.15 152,27">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#00748DCE" />
+                        <item android:offset="0.21" android:color="#CB748DCE" />
+                        <item android:offset="0.53" android:color="#FAE9F6FF" />
+                        <item android:offset="0.79" android:color="#D583A4DA" />
+                        <item android:offset="1" android:color="#0083A4DA" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </vector>
+    </aapt:attr>
+
+    <target android:name="lilac">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="3050" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,27 C14,27.26 20,28.33 26,28.41 C32,28.48 38,26.93 44,24.58 C50,22.22 56,19.77 62,20.56 C68,21.34 74,25.51 80,29.38 C86,33.25 92,35.84 98,35.05 C104,34.25 110,30.57 116,28.08 C122,25.59 128,24.76 134,25.23 C140,25.7 146,26.74 152,27"
+                android:valueTo="M8,27 C14,27.26 20,28.22 26,28.66 C32,29.11 38,28.43 44,26.39 C50,24.35 56,21.38 62,20.86 C68,20.35 74,22.7 80,25.97 C86,29.23 92,32.58 98,33.03 C104,33.48 110,31.19 116,29.09 C122,26.99 128,25.67 134,25.75 C140,25.83 146,26.74 152,27" />
+        </aapt:attr>
+    </target>
+    <target android:name="mist">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2850" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,27 C14,26.91 20,26.19 26,24.84 C32,23.48 38,21.88 44,22.45 C50,23.02 56,26.03 62,29.51 C68,32.98 74,36.26 80,36.43 C86,36.6 92,33.64 98,30.32 C104,27 110,23.98 116,23.32 C122,22.67 128,24.12 134,25.33 C140,26.53 146,27.09 152,27"
+                android:valueTo="M8,27 C14,26.91 20,26.51 26,25.25 C32,23.99 38,22.06 44,21.72 C50,21.39 56,23.04 62,25.96 C68,28.87 74,32.59 80,33.99 C86,35.39 92,34.26 98,31.93 C104,29.59 110,26.61 116,25.42 C122,24.24 128,24.8 134,25.63 C140,26.45 146,27.09 152,27" />
+        </aapt:attr>
+    </target>
+    <target android:name="moon">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2650" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,27 C14,26.85 20,26.58 26,27.84 C32,29.11 38,31.94 44,33.13 C50,34.33 56,33.09 62,29.41 C68,25.73 74,20.29 80,18.09 C86,15.9 92,17.45 98,20.9 C104,24.36 110,28.76 116,30.33 C122,31.89 128,30.75 134,29.41 C140,28.06 146,27.15 152,27"
+                android:valueTo="M8,27 C14,26.85 20,26.34 26,27.19 C32,28.04 38,30.5 44,32.32 C50,34.15 56,34.58 62,32.24 C68,29.9 74,25.1 80,22.1 C86,19.11 92,18.57 98,20.54 C104,22.51 110,26.28 116,28.17 C122,30.06 128,29.9 134,29.01 C140,28.13 146,27.15 152,27" />
+        </aapt:attr>
+    </target>
+</animated-vector>

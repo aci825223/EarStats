@@ -20,11 +20,13 @@ import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import androidx.annotation.DrawableRes
+import androidx.annotation.IdRes
 import com.earstats.app.MainActivity
 import com.earstats.app.R
 import com.earstats.app.data.ActiveConnectionState
 import com.earstats.app.data.DeviceIconKey
 import com.earstats.app.data.HeadphoneDevice
+import com.earstats.app.data.NotificationVisualizerStyle
 import com.earstats.app.data.TimelineSegment
 import java.io.File
 import java.time.Instant
@@ -40,8 +42,22 @@ internal data class LiveNotificationModel(
     val hasRecentTracks: Boolean,
     val earRestProgress: Float,
     val earRestPending: Boolean,
-    val richStyle: Boolean
+    val richStyle: Boolean,
+    val visualizerStyle: NotificationVisualizerStyle = NotificationVisualizerStyle.MOONLIT_TIDE
 )
+
+@IdRes
+internal fun resolveVisualizerViewId(style: NotificationVisualizerStyle, isPlaying: Boolean): Int =
+    when (style) {
+        NotificationVisualizerStyle.MOONLIT_TIDE ->
+            if (isPlaying) R.id.notif_viz_moonlit_play else R.id.notif_viz_moonlit_idle
+        NotificationVisualizerStyle.ETHEREAL_STAFF ->
+            if (isPlaying) R.id.notif_viz_staff_play else R.id.notif_viz_staff_idle
+        NotificationVisualizerStyle.SILK_NOTES ->
+            if (isPlaying) R.id.notif_viz_harp_play else R.id.notif_viz_harp_idle
+        NotificationVisualizerStyle.AURORA_VEIL ->
+            if (isPlaying) R.id.notif_viz_veil_play else R.id.notif_viz_veil_idle
+    }
 
 /**
  * Renders an understated, HyperOS-native frosted-glass persistent notification:
@@ -58,6 +74,10 @@ internal object LiveNotificationRenderer {
 
     private const val COLOR_AMBER = 0xFFF5A623.toInt()
 
+    private val visualizerIds = NotificationVisualizerStyle.entries.flatMap { style ->
+        listOf(resolveVisualizerViewId(style, true), resolveVisualizerViewId(style, false))
+    }
+
     fun buildFingerprint(context: Context, model: LiveNotificationModel, nowMs: Long): String {
         val dark = isNightMode(context)
         val a = model.active
@@ -68,6 +88,7 @@ internal object LiveNotificationRenderer {
         return listOf(
             dark,
             model.richStyle,
+            model.visualizerStyle,
             a.isConnected,
             d?.deviceId.orEmpty(),
             d?.displayName.orEmpty(),
@@ -181,7 +202,16 @@ internal object LiveNotificationRenderer {
         // --- Collapsed View: Ultra-clean single floating headphone + full name + crisp timer ---
         val collapsed = RemoteViews(context.packageName, R.layout.notification_live_collapsed).apply {
             setImageViewBitmap(R.id.notif_collapsed_art, collapsedArt)
-            if (active.isConnected && device != null) {
+            val selected = resolveVisualizerViewId(model.visualizerStyle, active.isConnected && active.isPlayingMusic)
+            // SystemUI can reapply this RemoteViews to an existing notification.
+            for (id in visualizerIds) {
+                setViewVisibility(id, if (id == selected) View.VISIBLE else View.GONE)
+            }
+            val showTimer = active.isConnected && device != null
+            setViewVisibility(R.id.notif_viz_idle_spacer, if (showTimer) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.notif_collapsed_timer_box, if (showTimer) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.notif_collapsed_timer_label, if (showTimer) View.VISIBLE else View.GONE)
+            if (showTimer) {
                 setTextViewText(R.id.notif_collapsed_title, device.displayName)
                 val sub = when {
                     model.earRestPending -> "听完这首记得歇一歇 · 今日 ${formatShortDuration(model.todayWearMs)}"
@@ -196,7 +226,6 @@ internal object LiveNotificationRenderer {
                     ).joinToString(" · ")
                 }
                 setTextViewText(R.id.notif_collapsed_subtitle, sub)
-                setViewVisibility(R.id.notif_collapsed_timer_box, View.VISIBLE)
                 setChronometer(R.id.notif_collapsed_chronometer, chronoBase, "%s", true)
                 setTextViewText(R.id.notif_collapsed_timer_label, "佩戴时长")
             } else {
@@ -205,7 +234,6 @@ internal object LiveNotificationRenderer {
                     R.id.notif_collapsed_subtitle,
                     "今日佩戴 ${formatShortDuration(model.todayWearMs)} · 听歌 ${formatShortDuration(model.todayMusicMs)}"
                 )
-                setViewVisibility(R.id.notif_collapsed_timer_box, View.GONE)
             }
         }
 

@@ -113,7 +113,10 @@ class EarStatsPrefs(context: Context) {
         animationSpeed = p.getFloat("animation_speed", 0.75f).coerceIn(0.4f, 1.5f),
         onboardingCompleted = p.getBoolean("onboarding_completed", false),
         liveNotificationRichStyle = p.getBoolean("live_notification_rich_style", true),
-        earRestIntervalMinutes = p.getInt("ear_rest_interval_minutes", 0).let { if (it in setOf(0, 45, 60, 90)) it else 0 }
+        earRestIntervalMinutes = p.getInt("ear_rest_interval_minutes", 0).let { if (it in setOf(0, 45, 60, 90)) it else 0 },
+        notificationVisualizerStyle = NotificationVisualizerStyle.entries.find {
+            it.name == p.getString("notification_visualizer_style", NotificationVisualizerStyle.MOONLIT_TIDE.name)
+        } ?: NotificationVisualizerStyle.MOONLIT_TIDE
     )
     fun save(s: AppSettingsState) {
         p.edit()
@@ -129,6 +132,7 @@ class EarStatsPrefs(context: Context) {
             .putBoolean("onboarding_completed", s.onboardingCompleted)
             .putBoolean("live_notification_rich_style", s.liveNotificationRichStyle)
             .putInt("ear_rest_interval_minutes", s.earRestIntervalMinutes)
+            .putString("notification_visualizer_style", s.notificationVisualizerStyle.name)
             .apply()
     }
 }

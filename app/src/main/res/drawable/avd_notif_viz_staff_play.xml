@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="160dp" android:height="54dp"
+            android:viewportWidth="160" android:viewportHeight="54">
+            <path android:name="staff0"
+                android:strokeWidth="1.62" android:strokeLineCap="round"
+                android:pathData="M8,22 C16,21.27 24,22.11 32,22.6 C40,23.1 48,22.74 56,20.79 C64,18.83 72,15.57 80,13.84 C88,12.11 96,12.31 104,14.16 C112,16.01 120,19.03 128,20.62 C136,22.22 144,22.24 152,22">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#007F9FD2" />
+                        <item android:offset="0.21" android:color="#AA7F9FD2" />
+                        <item android:offset="0.34" android:color="#C79AAFE1" />
+                        <item android:offset="0.79" android:color="#B88D94D2" />
+                        <item android:offset="1" android:color="#008D94D2" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:name="staff1"
+                android:strokeWidth="1.62" android:strokeLineCap="round"
+                android:pathData="M8,24.5 C16,24.37 24,25.69 32,26.25 C40,26.8 48,26.12 56,24.04 C64,21.96 72,18.88 80,17.61 C88,16.34 96,17.18 104,19.18 C112,21.18 120,23.82 128,24.8 C136,25.78 144,25.08 152,24.5">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#007F9FD2" />
+                        <item android:offset="0.21" android:color="#AA7F9FD2" />
+                        <item android:offset="0.42000000000000004" android:color="#D4B0CAE8" />
+                        <item android:offset="0.79" android:color="#B88D94D2" />
+                        <item android:offset="1" android:color="#008D94D2" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:name="staff2"
+                android:strokeWidth="1.62" android:strokeLineCap="round"
+                android:pathData="M8,27 C16,27.45 24,29.17 32,29.73 C40,30.3 48,29.3 56,27.21 C64,25.12 72,22.39 80,21.66 C88,20.92 96,22.35 104,24.39 C112,26.44 120,28.56 128,28.89 C136,29.22 144,27.87 152,27">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#007F9FD2" />
+                        <item android:offset="0.21" android:color="#AA7F9FD2" />
+                        <item android:offset="0.5" android:color="#F7DAEAFB" />
+                        <item android:offset="0.79" android:color="#B88D94D2" />
+                        <item android:offset="1" android:color="#008D94D2" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:name="staff3"
+                android:strokeWidth="1.62" android:strokeLineCap="round"
+                android:pathData="M8,29.5 C16,30.51 24,32.53 32,33.06 C40,33.6 48,32.36 56,30.37 C64,28.38 72,26.17 80,26.01 C88,25.85 96,27.78 104,29.76 C112,31.74 120,33.22 128,32.88 C136,32.54 144,30.6 152,29.5">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#007F9FD2" />
+                        <item android:offset="0.21" android:color="#AA7F9FD2" />
+                        <item android:offset="0.5800000000000001" android:color="#D4B0CAE8" />
+                        <item android:offset="0.79" android:color="#B88D94D2" />
+                        <item android:offset="1" android:color="#008D94D2" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <path android:name="staff4"
+                android:strokeWidth="1.62" android:strokeLineCap="round"
+                android:pathData="M8,32 C16,33.53 24,35.75 32,36.24 C40,36.74 48,35.35 56,33.59 C64,31.83 72,30.26 80,30.69 C88,31.11 96,33.43 104,35.21 C112,37 120,37.74 128,36.73 C136,35.72 144,33.29 152,32">
+                <aapt:attr name="android:strokeColor">
+                    <gradient android:startX="8" android:endX="152" android:startY="27" android:endY="27">
+                        <item android:offset="0" android:color="#007F9FD2" />
+                        <item android:offset="0.21" android:color="#AA7F9FD2" />
+                        <item android:offset="0.66" android:color="#C79AAFE1" />
+                        <item android:offset="0.79" android:color="#B88D94D2" />
+                        <item android:offset="1" android:color="#008D94D2" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <group android:name="pearl" android:translateX="28" android:translateY="29">
+                <path android:pathData="M-8,0 A8,8 0 1,1 8,0 A8,8 0 1,1 -8,0 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:type="radial" android:centerX="0" android:centerY="0" android:gradientRadius="8">
+                            <item android:offset="0" android:color="#FFFDD79A" />
+                            <item android:offset="0.48" android:color="#87FFC873" />
+                            <item android:offset="1" android:color="#00FFB468" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+                <path android:pathData="M-3.55,0 A3.55,3.55 0 1,1 3.55,0 A3.55,3.55 0 1,1 -3.55,0 Z" android:fillColor="#FFFFE7B4"
+                    android:strokeColor="#D5D39658" android:strokeLineCap="round" android:strokeWidth="1.25" />
+                <path android:pathData="M-1,-2 a1.2,1.2 0 1,1 0,2.4 a1.2,1.2 0 1,1 0,-2.4 Z" android:fillColor="#FFFFFCF1" />
+            </group>
+        </vector>
+    </aapt:attr>
+
+    <target android:name="staff0">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1650" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,22 C16,21.27 24,22.11 32,22.6 C40,23.1 48,22.74 56,20.79 C64,18.83 72,15.57 80,13.84 C88,12.11 96,12.31 104,14.16 C112,16.01 120,19.03 128,20.62 C136,22.22 144,22.24 152,22"
+                android:valueTo="M8,22 C16,20.29 24,18.73 32,18.96 C40,19.2 48,21.12 56,22.36 C64,23.59 72,23.65 80,22.06 C88,20.48 96,17.61 104,16.28 C112,14.94 120,15.46 128,17.15 C136,18.84 144,21.19 152,22" />
+        </aapt:attr>
+    </target>
+    <target android:name="staff1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1715" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,24.5 C16,24.37 24,25.69 32,26.25 C40,26.8 48,26.12 56,24.04 C64,21.96 72,18.88 80,17.61 C88,16.34 96,17.18 104,19.18 C112,21.18 120,23.82 128,24.8 C136,25.78 144,25.08 152,24.5"
+                android:valueTo="M8,24.5 C16,23.17 24,22.35 32,23.17 C40,23.98 48,26.19 56,27.22 C64,28.24 72,27.66 80,25.67 C88,23.69 96,20.76 104,19.62 C112,18.47 120,19.31 128,20.9 C136,22.49 144,24.29 152,24.5" />
+        </aapt:attr>
+    </target>
+    <target android:name="staff2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1780" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,27 C16,27.45 24,29.17 32,29.73 C40,30.3 48,29.3 56,27.21 C64,25.12 72,22.39 80,21.66 C88,20.92 96,22.35 104,24.39 C112,26.44 120,28.56 128,28.89 C136,29.22 144,27.87 152,27"
+                android:valueTo="M8,27 C16,26.1 24,26.06 32,27.39 C40,28.72 48,31.07 56,31.81 C64,32.56 72,31.37 80,29.1 C88,26.84 96,24.01 104,23.13 C112,22.24 120,23.37 128,24.79 C136,26.21 144,27.38 152,27" />
+        </aapt:attr>
+    </target>
+    <target android:name="staff3">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1845" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,29.5 C16,30.51 24,32.53 32,33.06 C40,33.6 48,32.36 56,30.37 C64,28.38 72,26.17 80,26.01 C88,25.85 96,27.78 104,29.76 C112,31.74 120,33.22 128,32.88 C136,32.54 144,30.6 152,29.5"
+                android:valueTo="M8,29.5 C16,29.08 24,29.82 32,31.59 C40,33.35 48,35.71 56,36.14 C64,36.56 72,34.82 80,32.41 C88,29.99 96,27.43 104,26.86 C112,26.29 120,27.65 128,28.82 C136,29.98 144,30.45 152,29.5" />
+        </aapt:attr>
+    </target>
+    <target android:name="staff4">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1910" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="pathData"
+                android:valueType="pathType"
+                android:valueFrom="M8,32 C16,33.53 24,35.75 32,36.24 C40,36.74 48,35.35 56,33.59 C64,31.83 72,30.26 80,30.69 C88,31.11 96,33.43 104,35.21 C112,37 120,37.74 128,36.73 C136,35.72 144,33.29 152,32"
+                android:valueTo="M8,32 C16,32.11 24,33.6 32,35.72 C40,37.85 48,40.1 56,40.18 C64,40.27 72,38.1 80,35.67 C88,33.23 96,31.09 104,30.85 C112,30.62 120,32.11 128,32.94 C136,33.77 144,33.49 152,32" />
+        </aapt:attr>
+    </target>
+    <target android:name="pearl">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2030" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyXName="translateX"
+                android:propertyYName="translateY"
+                android:pathData="M28,29 C44,33 53,17 72,22 C89,26 96,38 111,30 C118,26 124,22 132,23" />
+        </aapt:attr>
+    </target>
+</animated-vector>

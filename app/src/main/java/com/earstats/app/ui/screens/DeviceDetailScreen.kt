@@ -67,6 +67,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -803,31 +805,16 @@ private fun CompactMetricToggle(
     val isLight = c == EarStatsLightColors
     val backdrop = LocalGlassBackdrop.current
     val capsule = remember { Capsule() }
-    val trackGlass = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { capsule },
-            effects = {
-                vibrancy()
-                blur(5.dp.toPx())
-                lens(
-                    refractionHeight = 6.dp.toPx(),
-                    refractionAmount = 10.dp.toPx(),
-                    depthEffect = true,
-                    chromaticAberration = false
-                )
-            },
-            highlight = { Highlight.Default.copy(alpha = if (isLight) 0.55f else 0.30f) },
-            shadow = { Shadow(radius = 6.dp, color = Color.Black.copy(alpha = if (isLight) 0.06f else 0.28f)) },
-            onDrawSurface = {
-                drawRect(if (isLight) Color.White.copy(alpha = 0.66f) else Color(0xFF181920).copy(alpha = 0.68f))
-            }
+    val trackBg = if (isLight) Color.White.copy(alpha = 0.72f) else Color(0xFF181920).copy(alpha = 0.72f)
+    val trackGlass = Modifier
+        .shadow(
+            elevation = if (isLight) 4.dp else 6.dp,
+            shape = CircleShape,
+            ambientColor = Color.Black.copy(alpha = if (isLight) 0.06f else 0.28f),
+            spotColor = Color.Black.copy(alpha = if (isLight) 0.07f else 0.30f)
         )
-    } else {
-        Modifier
-            .clip(CircleShape)
-            .background(if (isLight) Color.Black.copy(alpha = 0.055f) else Color(0xFF14141B))
-    }
+        .clip(CircleShape)
+        .background(trackBg)
 
     Row(
         Modifier
@@ -881,70 +868,45 @@ private fun DeviceHeroSummaryCard(
     val c = LocalEarStatsColors.current
     val isLight = c == EarStatsLightColors
     val backdrop = LocalGlassBackdrop.current
-    val shape = RoundedCornerShape(26.dp)
-    val baseBg = if (isLight) Color.White.copy(alpha = 0.76f) else Color(0xFF17181F).copy(alpha = 0.64f)
+    val shape = remember { RoundedCornerShape(26.dp) }
+    val baseBg = if (isLight) Color.White.copy(alpha = 0.80f) else Color(0xFF17181F).copy(alpha = 0.68f)
 
-    val heroGlassMod = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                vibrancy()
-                blur(4.5.dp.toPx())
-                lens(
-                    refractionHeight = 12.dp.toPx(),
-                    refractionAmount = 16.dp.toPx(),
-                    depthEffect = true,
-                    chromaticAberration = false
-                )
-            },
-            highlight = { Highlight.Default.copy(alpha = if (isLight) 0.60f else 0.40f) },
-            shadow = { Shadow(radius = 18.dp, color = Color.Black.copy(alpha = if (isLight) 0.08f else 0.38f)) },
-            innerShadow = { InnerShadow(radius = 2.dp, alpha = if (isLight) 0.04f else 0.16f) },
-            onDrawSurface = {
-                drawRect(baseBg)
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (isLight) 0.28f else 0.085f),
-                        0.30f to Color.Transparent
-                    )
-                )
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.48f to Color.Transparent,
-                        1.0f to accentColor.copy(alpha = if (isLight) 0.18f else 0.36f)
-                    )
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            accentColor.copy(alpha = if (isLight) 0.22f else 0.44f),
-                            accentColor.copy(alpha = if (isLight) 0.05f else 0.11f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.82f, size.height * 0.94f),
-                        radius = size.width * 0.72f
-                    ),
-                    radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.82f, size.height * 0.94f)
-                )
-            }
+    val heroGlassMod = Modifier
+        .shadow(
+            elevation = if (isLight) 9.dp else 14.dp,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = if (isLight) 0.08f else 0.38f),
+            spotColor = Color.Black.copy(alpha = if (isLight) 0.10f else 0.42f)
         )
-    } else {
-        Modifier
-            .clip(shape)
-            .background(if (isLight) Color.White else Color(0xFF0E0E13))
-            .drawBehind {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.50f to Color.Transparent,
-                        1.0f to accentColor.copy(alpha = if (isLight) 0.18f else 0.34f)
-                    )
-                )
+        .clip(shape)
+        .drawWithCache {
+            val sheen = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (isLight) 0.30f else 0.09f),
+                0.30f to Color.Transparent
+            )
+            val bottomTint = Brush.verticalGradient(
+                0.0f to Color.Transparent,
+                0.48f to Color.Transparent,
+                1.0f to accentColor.copy(alpha = if (isLight) 0.18f else 0.36f)
+            )
+            val rad = (size.width * 0.72f).coerceAtLeast(1f)
+            val ctr = Offset(size.width * 0.82f, size.height * 0.94f)
+            val bloom = Brush.radialGradient(
+                colors = listOf(
+                    accentColor.copy(alpha = if (isLight) 0.22f else 0.44f),
+                    accentColor.copy(alpha = if (isLight) 0.05f else 0.11f),
+                    Color.Transparent
+                ),
+                center = ctr,
+                radius = rad
+            )
+            onDrawBehind {
+                drawRect(baseBg)
+                drawRect(brush = sheen)
+                drawRect(brush = bottomTint)
+                drawCircle(brush = bloom, radius = rad, center = ctr)
             }
-    }
+        }
 
     Box(
         Modifier

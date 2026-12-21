@@ -1,0 +1,345 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="160dp" android:height="54dp"
+            android:viewportWidth="160" android:viewportHeight="54">
+            <group android:name="string0" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M10,25.64 V28.36"
+                    android:strokeColor="#767899C6" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string1" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M17,25.59 V28.41"
+                    android:strokeColor="#A589ACD7" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string2" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M24,25.4 V28.6"
+                    android:strokeColor="#BAB2CDE8" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string3" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M31,24.84 V29.16"
+                    android:strokeColor="#CAA4C7EB" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string4" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M38,23.5 V30.5"
+                    android:strokeColor="#D682A5D6" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string5" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M45,20.99 V33.01"
+                    android:strokeColor="#E192B6DD" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string6" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M52,17.48 V36.52"
+                    android:strokeColor="#E9B8D0E5" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string7" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M59,14.05 V39.95"
+                    android:strokeColor="#EF8BA8D8" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string8" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M66,12.29 V41.71"
+                    android:strokeColor="#F3D8E8FA" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string9" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M73,13.14 V40.86"
+                    android:strokeColor="#F6A2C6EA" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string10" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M80,15.96 V38.04"
+                    android:strokeColor="#F77D9DD3" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string11" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M87,18.74 V35.26"
+                    android:strokeColor="#F69FB9E5" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string12" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M94,19.42 V34.58"
+                    android:strokeColor="#F3829CD1" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string13" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M101,17.69 V36.31"
+                    android:strokeColor="#EFAEBAE6" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string14" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M108,15.89 V38.11"
+                    android:strokeColor="#E9C2D6F9" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string15" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M115,16.71 V37.29"
+                    android:strokeColor="#E199B5E4" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string16" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M122,19.95 V34.05"
+                    android:strokeColor="#D68C9FDC" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string17" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M129,23.16 V30.84"
+                    android:strokeColor="#CAA9C0E4" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string18" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M136,24.91 V29.09"
+                    android:strokeColor="#BA819DCF" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string19" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M143,25.5 V28.5"
+                    android:strokeColor="#A589B4D7" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+            <group android:name="string20" android:pivotY="27" android:scaleY="1">
+                <path android:pathData="M150,25.63 V28.37"
+                    android:strokeColor="#767693BD" android:strokeWidth="2.3" android:strokeLineCap="round" />
+            </group>
+        </vector>
+    </aapt:attr>
+
+    <target android:name="string0">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.47"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="88"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.56"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="176"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.54"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string3">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="264"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.43"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string4">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="352"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.37"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string5">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="440"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.44"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string6">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="528"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.55"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string7">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="616"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.56"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string8">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="704"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.45"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string9">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="792"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.37"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string10">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="880"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.42"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string11">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="968"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.53"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string12">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="1056"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.57"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string13">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="1144"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.48"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string14">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="1232"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.38"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string15">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="1320"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.39"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string16">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="1408"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.5"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string17">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="1496"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.57"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string18">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="1584"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.51"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string19">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="1672"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.4"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="string20">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1370" android:repeatCount="infinite" android:repeatMode="reverse"
+                android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+                android:startOffset="1760"
+                android:propertyName="scaleY"
+                android:valueFrom="1"
+                android:valueTo="0.38"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

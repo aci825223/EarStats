@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -114,10 +115,36 @@ fun SoundVinylCard(
 
 private val discPoints = vinylRings.flatten()
 
+/**
+ * Pre-projected 276-point vinyl dot field: unit circle vectors (x, y) and static dot-state
+ * ordinals, so scrolling past the card never recomputes polar math or per-dot collections.
+ */
+private class VinylDotField(
+    val count: Int,
+    val unitX: FloatArray,
+    val unitY: FloatArray,
+    val stateOrdinal: IntArray
+)
+
+private fun buildVinylDotField(model: VinylRecordModel): VinylDotField {
+    val count = discPoints.size
+    val ux = FloatArray(count)
+    val uy = FloatArray(count)
+    val states = IntArray(count)
+    for (i in 0 until count) {
+        val p = discPoints[i]
+        ux[i] = p.x
+        uy[i] = p.y
+        states[i] = model.slots.getOrNull(i)?.state?.ordinal ?: VinylDotState.EMPTY.ordinal
+    }
+    return VinylDotField(count, ux, uy, states)
+}
+
 @Composable
 private fun ColumnScope.VinylDisc(model: VinylRecordModel, accent: Color) {
     val colors = LocalEarStatsColors.current
-    var selected by remember(model.dateLabel) { mutableIntStateOf(-1) }
+    val selectedState = remember(model.dateLabel) { mutableIntStateOf(-1) }
+    val selected = selectedState.intValue
     val slot = model.slots.getOrNull(selected)
     val caption = if (slot == null) "从零点顺时针 · 轻点唱片查看记录" else {
         val time = String.format(Locale.US, "%02d:%02d", slot.hour, slot.minute)
@@ -128,49 +155,108 @@ private fun ColumnScope.VinylDisc(model: VinylRecordModel, accent: Color) {
         }
         listOfNotNull(time, slot.deviceName, track, slot.trackArtist?.takeIf { it.isNotBlank() }).joinToString(" · ")
     }
+    val dotField = remember(model) { buildVinylDotField(model) }
+    val orderedActiveSlots = remember(model) {
+        model.slots.filter { it.state != VinylDotState.EMPTY }.sortedBy { it.hour * 60 + it.minute }
+    }
     BoxWithConstraints(
         Modifier.align(Alignment.CenterHorizontally).widthIn(max = 310.dp).fillMaxWidth().aspectRatio(1f),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.fillMaxSize().pointerInput(Unit) {
-            detectTapGestures { tap ->
-                val delta = (tap - Offset(size.width / 2f, size.height / 2f)) / (size.width * 0.47f)
-                selected = if (delta.getDistance() < 0.44f) -1 else discPoints.indices.minBy { i ->
-                    val point = discPoints[i]
-                    (delta - Offset(point.x, point.y)).getDistanceSquared()
+        Canvas(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(dotField, selectedState) {
+                    detectTapGestures { tap ->
+                        val delta = (tap - Offset(size.width / 2f, size.height / 2f)) / (size.width * 0.47f)
+                        if (delta.getDistance() < 0.44f) {
+                            selectedState.intValue = -1
+                        } else {
+                            var best = -1
+                            var bestDist = Float.MAX_VALUE
+                            val dx = delta.x
+                            val dy = delta.y
+                            for (i in 0 until dotField.count) {
+                                val ox = dx - dotField.unitX[i]
+                                val oy = dy - dotField.unitY[i]
+                                val d2 = ox * ox + oy * oy
+                                if (d2 < bestDist) {
+                                    bestDist = d2
+                                    best = i
+                                }
+                            }
+                            selectedState.intValue = best
+                        }
+                    }
                 }
-            }
-        }.semantics {
-            contentDescription = "声纹唱片，$caption"
-            onClick("查看下一条记录") {
-                val active = model.slots.filter { it.state != VinylDotState.EMPTY }
-                    .sortedBy { it.hour * 60 + it.minute }
-                val index = active.indexOfFirst { it.slotIndex == selected }
-                selected = (active.getOrNull(index + 1) ?: active.firstOrNull())?.slotIndex ?: -1
-                true
-            }
-        }) {
-            val radius = size.minDimension * 0.47f
-            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.24f), Color.Transparent), radius = radius), radius)
-            repeat(19) { i ->
-                drawCircle(colors.textPrimary.copy(alpha = 0.045f), radius * (0.46f + i * 0.03f), style = Stroke(0.6.dp.toPx()))
-            }
-            discPoints.forEachIndexed { index, point ->
-                val pos = center + Offset(point.x, point.y) * radius
-                val state = model.slots[index].state
-                val tint = when (state) {
-                    VinylDotState.MUSIC -> accent
-                    VinylDotState.WEAR -> colors.wearAccent
-                    VinylDotState.EMPTY -> colors.textTertiary.copy(alpha = 0.32f)
+                .semantics {
+                    contentDescription = "声纹唱片，$caption"
+                    onClick("查看下一条记录") {
+                        val current = selectedState.intValue
+                        val index = orderedActiveSlots.indexOfFirst { it.slotIndex == current }
+                        selectedState.intValue =
+                            (orderedActiveSlots.getOrNull(index + 1) ?: orderedActiveSlots.firstOrNull())?.slotIndex ?: -1
+                        true
+                    }
                 }
-                if (index == selected) {
-                    drawLine(colors.textSecondary.copy(alpha = 0.6f), center + (pos - center) * 0.84f, pos)
-                    drawCircle(colors.textPrimary, radius * 0.043f, pos, style = Stroke(1.4.dp.toPx()))
+                .drawWithCache {
+                    val radius = size.minDimension * 0.47f
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val dialCenter = Offset(cx, cy)
+                    val count = dotField.count
+                    val posX = FloatArray(count)
+                    val posY = FloatArray(count)
+                    val dotRadius = FloatArray(count)
+                    // Static color mapping indexed by VinylDotState.ordinal (EMPTY=0, WEAR=1, MUSIC=2)
+                    val tintByState = arrayOf(
+                        colors.textTertiary.copy(alpha = 0.32f),
+                        colors.wearAccent,
+                        accent
+                    )
+                    val musicOrdinal = VinylDotState.MUSIC.ordinal
+                    val emptyOrdinal = VinylDotState.EMPTY.ordinal
+                    val baseDotRadius = radius * 0.024f
+                    val emptyDotRadius = radius * 0.014f
+                    for (i in 0 until count) {
+                        posX[i] = cx + dotField.unitX[i] * radius
+                        posY[i] = cy + dotField.unitY[i] * radius
+                        dotRadius[i] = if (dotField.stateOrdinal[i] == emptyOrdinal) emptyDotRadius else baseDotRadius
+                    }
+                    val glowRadius = radius * 0.038f
+                    val glowColor = accent.copy(alpha = 0.15f)
+                    val ringDrawStyle = Stroke(0.6.dp.toPx())
+                    val ringRadii = FloatArray(19) { i -> radius * (0.46f + i * 0.03f) }
+                    val ringColor = colors.textPrimary.copy(alpha = 0.045f)
+                    val bgBrush = Brush.radialGradient(
+                        listOf(accent.copy(alpha = 0.24f), Color.Transparent),
+                        center = dialCenter,
+                        radius = radius
+                    )
+                    val selectedLineColor = colors.textSecondary.copy(alpha = 0.6f)
+                    val selectedRingColor = colors.textPrimary
+                    val selectedRingRadius = radius * 0.043f
+                    val selectedRingStyle = Stroke(1.4.dp.toPx())
+
+                    onDrawBehind {
+                        val sel = selectedState.intValue
+                        drawCircle(brush = bgBrush, radius = radius, center = dialCenter)
+                        for (r in ringRadii) {
+                            drawCircle(color = ringColor, radius = r, center = dialCenter, style = ringDrawStyle)
+                        }
+                        for (index in 0 until count) {
+                            val pos = Offset(posX[index], posY[index])
+                            val stateOrd = dotField.stateOrdinal[index]
+                            if (index == sel) {
+                                drawLine(selectedLineColor, dialCenter + (pos - dialCenter) * 0.84f, pos)
+                                drawCircle(selectedRingColor, selectedRingRadius, pos, style = selectedRingStyle)
+                            }
+                            if (stateOrd == musicOrdinal) drawCircle(glowColor, glowRadius, pos)
+                            drawCircle(tintByState[stateOrd], dotRadius[index], pos)
+                        }
+                    }
                 }
-                if (state == VinylDotState.MUSIC) drawCircle(tint.copy(alpha = 0.15f), radius * 0.038f, pos)
-                drawCircle(tint, radius * (if (state == VinylDotState.EMPTY) 0.014f else 0.024f), pos)
-            }
-        }
+        ) { }
         DeviceVisual(
             model.primaryDevice?.iconKey ?: DeviceIconKey.OVER_EAR,
             model.primaryDevice?.customPhotoPath, accent, size = maxWidth * 0.37f, cornerRadius = maxWidth * 0.19f

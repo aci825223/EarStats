@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -182,9 +183,9 @@ fun TodayScreen(
                     Note("在「设置」开启识歌权限（通知使用权），听歌时即可自动记录歌名与歌手。")
                 }
             }
-            item { Heading("今日记录") }
-            if (today.todaySessions.isEmpty()) item { Note("今天还没有已结束的佩戴记录") }
-            items(today.todaySessions, key = { it.id }) { session ->
+            item(key = "sessions_header", contentType = "section_heading") { Heading("今日记录") }
+            if (today.todaySessions.isEmpty()) item(key = "sessions_empty", contentType = "note") { Note("今天还没有已结束的佩戴记录") }
+            items(today.todaySessions, key = { it.id }, contentType = { "session_card" }) { session ->
                 val device = devices[session.deviceId]
                 val accent = DeviceAccentPalette.resolve(session.deviceId, device?.accentColorHex, c == EarStatsLightColors)
                 MatteCard(Modifier.fillMaxWidth(), onClick = { onOpenDevice(session.deviceId) }) {
@@ -304,11 +305,16 @@ private fun LiveConnection(
         } ?: c.safeGreen
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                val pulse by rememberInfiniteTransition(label = "连接").animateFloat(
+                val pulseState = rememberInfiniteTransition(label = "连接").animateFloat(
                     .45f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "状态灯"
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Dot(c.safeGreen.copy(alpha = pulse))
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .graphicsLayer { alpha = pulseState.value }
+                            .background(c.safeGreen, CircleShape)
+                    )
                     Note("已连接 · 实时记录中")
                 }
                 Text(

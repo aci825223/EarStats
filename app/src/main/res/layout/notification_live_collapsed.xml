@@ -7,8 +7,8 @@
     android:orientation="horizontal"
     android:paddingStart="4dp"
     android:paddingEnd="6dp"
-    android:paddingTop="4dp"
-    android:paddingBottom="4dp">
+    android:paddingTop="2dp"
+    android:paddingBottom="2dp">
 
     <!-- Clean floating studio headphone prototype (transparent background, NO white circle sticker!) -->
     <ImageView
@@ -23,8 +23,8 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="10dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="4dp"
         android:orientation="vertical">
 
         <TextView
@@ -34,6 +34,10 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
+            android:autoSizeTextType="uniform"
+            android:autoSizeMinTextSize="12sp"
+            android:autoSizeMaxTextSize="15sp"
+            android:autoSizeStepGranularity="1sp"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -49,28 +53,122 @@
             android:textSize="12.5sp" />
     </LinearLayout>
 
-    <!-- Crisp Right-Aligned Native Ticking Wear Timer -->
+    <!-- The timer and the wider idle spacer alternately size this column on API 26+. -->
     <LinearLayout
-        android:id="@+id/notif_collapsed_timer_box"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:gravity="end|center_vertical"
+        android:layout_height="48dp"
+        android:gravity="center_horizontal"
         android:orientation="vertical">
 
-        <Chronometer
-            android:id="@+id/notif_collapsed_chronometer"
+        <FrameLayout
+            android:id="@+id/notif_collapsed_timer_box"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFeatureSettings="tnum"
-            android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:minWidth="80dp">
+
+            <Chronometer
+                android:id="@+id/notif_collapsed_chronometer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:textAppearance="@style/TextAppearance.Compat.Notification.Title"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/notif_viz_idle_spacer"
+            android:layout_width="128dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:importantForAccessibility="noHideDescendants">
+
+            <ProgressBar
+                android:id="@+id/notif_viz_moonlit_play"
+                style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:indeterminate="true"
+                android:indeterminateDrawable="@drawable/avd_notif_viz_moonlit_play"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/notif_viz_moonlit_idle"
+                style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:indeterminate="true"
+                android:indeterminateDrawable="@drawable/avd_notif_viz_moonlit_idle"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/notif_viz_staff_play"
+                style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:indeterminate="true"
+                android:indeterminateDrawable="@drawable/avd_notif_viz_staff_play"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/notif_viz_staff_idle"
+                style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:indeterminate="true"
+                android:indeterminateDrawable="@drawable/avd_notif_viz_staff_idle"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/notif_viz_harp_play"
+                style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:indeterminate="true"
+                android:indeterminateDrawable="@drawable/avd_notif_viz_harp_play"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/notif_viz_harp_idle"
+                style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:indeterminate="true"
+                android:indeterminateDrawable="@drawable/avd_notif_viz_harp_idle"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/notif_viz_veil_play"
+                style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:indeterminate="true"
+                android:indeterminateDrawable="@drawable/avd_notif_viz_veil_play"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/notif_viz_veil_idle"
+                style="@android:style/Widget.ProgressBar.Horizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:indeterminate="true"
+                android:indeterminateDrawable="@drawable/avd_notif_viz_veil_idle"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/notif_collapsed_timer_label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:alpha="0.66"
+            android:includeFontPadding="false"
             android:textAppearance="@style/TextAppearance.Compat.Notification.Info"
             android:textSize="10.5sp" />
     </LinearLayout>

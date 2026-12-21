@@ -90,6 +90,7 @@ class HeadphoneMonitorService : Service() {
                 "track_all_media_as_music",
                 "music_app_packages",
                 "live_notification_rich_style",
+                "notification_visualizer_style",
                 "ear_rest_interval_minutes",
                 "ear_rest_snooze_until_ms",
                 "ear_rest_dismissed_session_start_ms"
@@ -488,7 +489,13 @@ class HeadphoneMonitorService : Service() {
         }
 
         // 3. Refresh flagship persistent live notification (deduped by fingerprint; zero spam)
-        updateLiveNotification(activeState, restStatus, settings.liveNotificationRichStyle, stamp)
+        updateLiveNotification(
+            activeState = activeState,
+            restStatus = restStatus,
+            richStyle = settings.liveNotificationRichStyle,
+            visualizerStyle = settings.notificationVisualizerStyle,
+            nowMs = stamp
+        )
 
         if (device == null) {
             ticker?.cancel()
@@ -508,6 +515,7 @@ class HeadphoneMonitorService : Service() {
         activeState: com.earstats.app.data.ActiveConnectionState,
         restStatus: EarRestStatus,
         richStyle: Boolean,
+        visualizerStyle: com.earstats.app.data.NotificationVisualizerStyle,
         nowMs: Long
     ) {
         runCatching {
@@ -521,7 +529,8 @@ class HeadphoneMonitorService : Service() {
                 hasRecentTracks = hasRecent,
                 earRestProgress = if (restStatus.phase == EarRestPhase.OFF) 0f else restStatus.progress,
                 earRestPending = restStatus.phase == EarRestPhase.PENDING_SONG_END,
-                richStyle = richStyle
+                richStyle = richStyle,
+                visualizerStyle = visualizerStyle
             )
             val fp = LiveNotificationRenderer.buildFingerprint(this, model, nowMs)
             if (fp == lastNotificationFingerprint) return

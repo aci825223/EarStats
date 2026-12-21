@@ -1,9 +1,15 @@
 package com.earstats.app.ui.screens
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,9 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +49,7 @@ import com.earstats.app.ui.components.LiquidSlider
 import com.earstats.app.ui.components.LiquidToggle
 import com.earstats.app.ui.components.LocalGlassBackdrop
 import com.earstats.app.ui.components.MatteCard
+import com.earstats.app.ui.components.NotificationVisualizerPicker
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.earstats.app.xposed.XposedStatus
 import java.util.Locale
@@ -80,17 +86,18 @@ fun SettingsSheet(
                 Text("设置", fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
         }
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    top = if (embedded) 14.dp else 6.dp,
-                    bottom = if (embedded) 122.dp else 28.dp
-                ),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = if (embedded) 14.dp else 6.dp,
+                bottom = if (embedded) 122.dp else 28.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (embedded) ScreenHeader("设置")
+            if (embedded) {
+                item(key = "settings_header", contentType = "header") { ScreenHeader("设置") }
+            }
+            item(key = "lsposed_status", contentType = "card") {
             MatteCard(Modifier.fillMaxWidth()) {
                 val active = remember { XposedStatus.isModuleActive() }
                 SectionLabel("LSPosed 模块状态")
@@ -115,6 +122,8 @@ fun SettingsSheet(
                     fontSize = 13.sp
                 )
             }
+            }
+            item(key = "system_embed", contentType = "card") {
             MatteCard(Modifier.fillMaxWidth()) {
                 SectionLabel("系统设置嵌入（HyperOS）")
                 SettingSwitch(
@@ -140,6 +149,8 @@ fun SettingsSheet(
                     settings.showInSystemSettings || settings.hideLauncherIcon
                 )
             }
+            }
+            item(key = "collector_permissions", contentType = "card") {
             MatteCard(Modifier.fillMaxWidth()) {
                 SectionLabel("混合采集与权限")
                 SettingSwitch(
@@ -185,15 +196,37 @@ fun SettingsSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            }
+            item(key = "live_notif_and_rest", contentType = "card") {
             MatteCard(Modifier.fillMaxWidth()) {
                 SectionLabel("常驻通知栏与听息护耳")
                 SettingSwitch(
                     "悬浮耳机实时通知条",
                     settings.liveNotificationRichStyle,
                     vm::updateLiveNotificationRichStyle,
-                    "在通知栏展示当前佩戴耳机原型、零唤醒秒级计时、28 点听歌星环与今日声波潮汐带"
+                    "在锁屏与通知栏呈现悬浮耳机原型、秒级佩戴计时、原生唯美声波动效与今日声波潮汐带"
                 )
-                Spacer(Modifier.height(8.dp))
+                AnimatedVisibility(
+                    visible = settings.liveNotificationRichStyle,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = c.borderHairline)
+                        Spacer(Modifier.height(12.dp))
+                        NotificationVisualizerPicker(
+                            selectedStyle = settings.notificationVisualizerStyle,
+                            activeDevice = uiState.activeState.device,
+                            isPlayingNow = uiState.activeState.isConnected && uiState.activeState.isPlayingMusic,
+                            onSelectStyle = vm::updateNotificationVisualizerStyle,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = c.borderHairline)
+                Spacer(Modifier.height(12.dp))
                 Text("听息 · 歌毕护耳提醒", fontWeight = FontWeight.Medium)
                 Text(
                     "连续佩戴达到设定时长后，等当前这首歌播完再温柔提醒摘耳休息",
@@ -209,6 +242,8 @@ fun SettingsSheet(
                     { vm.updateEarRestIntervalMinutes(restOptions[it]) }
                 )
             }
+            }
+            item(key = "appearance_motion", contentType = "card") {
             MatteCard(Modifier.fillMaxWidth()) {
                 SectionLabel("外观与动效")
                 FlatSegmentedControl(
@@ -280,6 +315,8 @@ fun SettingsSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            }
+            item(key = "storage_maintenance", contentType = "card") {
             MatteCard(Modifier.fillMaxWidth()) {
                 SectionLabel("存储与记录维护")
                 val sizeLabel = remember(uiState.storageBytes) {
@@ -333,6 +370,8 @@ fun SettingsSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+            }
+            item(key = "bug_report", contentType = "card") {
             MatteCard(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -356,6 +395,7 @@ fun SettingsSheet(
                     recordSource = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
             }
         }
     }

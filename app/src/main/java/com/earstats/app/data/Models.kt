@@ -14,6 +14,16 @@ enum class MetricMode { WEAR, MUSIC }
 enum class StatsPeriod { WEEK, MONTH, YEAR, ALL }
 enum class SettingsMountTarget { BOTH, BLUETOOTH, SOUND, HOME }
 enum class ThemeMode { DARK, LIGHT, SYSTEM }
+enum class NotificationVisualizerStyle(
+    val label: String,
+    val subtitle: String,
+    val englishTag: String
+) {
+    MOONLIT_TIDE("月汐", "三缕错相丝绸光弦，静帧如画", "Moonlit Tide"),
+    ETHEREAL_STAFF("游弦", "五根流韵琴弦与暖光音符", "Ethereal Staff"),
+    SILK_NOTES("琴雨", "极细银丝短弦双峰波浪", "Silk Notes"),
+    AURORA_VEIL("声纱", "双弧丝绸交织折射薄纱", "Aurora Veil")
+}
 
 data class TimeOfDayShare(val label: String, val durationMs: Long, val sharePercent: Int)
 data class DeviceAppShare(val packageName: String, val appLabel: String, val durationMs: Long, val sharePercent: Int)
@@ -117,5 +127,6 @@ data class AppSettingsState(
     val animationSpeed: Float = 0.75f,
     val onboardingCompleted: Boolean = false,
     val liveNotificationRichStyle: Boolean = true,
-    val earRestIntervalMinutes: Int = 0
+    val earRestIntervalMinutes: Int = 0,
+    val notificationVisualizerStyle: NotificationVisualizerStyle = NotificationVisualizerStyle.MOONLIT_TIDE
 )
