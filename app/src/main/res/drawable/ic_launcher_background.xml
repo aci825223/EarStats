@@ -5,7 +5,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Morning Aura base: warm ivory -> pale mint -> lavender mist -->
+    <!-- Seamless Sunset Glass coral-to-berry-rose backdrop for adaptive icon parallax -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -14,35 +14,9 @@
                 android:endX="108"
                 android:endY="108"
                 android:type="linear">
-                <item android:offset="0.0" android:color="#FAF6F0" />
-                <item android:offset="0.52" android:color="#EEF5F3" />
-                <item android:offset="1.0" android:color="#ECE9F6" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Soft morning-peach upper-left atmospheric halo -->
-    <path android:pathData="M0,0h108v108h-108z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:centerX="24"
-                android:centerY="20"
-                android:gradientRadius="68"
-                android:type="radial">
-                <item android:offset="0.0" android:color="#B8F7D8C4" />
-                <item android:offset="1.0" android:color="#00F7D8C4" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Soft sea-salt lower-right atmospheric halo -->
-    <path android:pathData="M0,0h108v108h-108z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:centerX="90"
-                android:centerY="90"
-                android:gradientRadius="72"
-                android:type="radial">
-                <item android:offset="0.0" android:color="#C8C8E3E4" />
-                <item android:offset="1.0" android:color="#00C8E3E4" />
+                <item android:offset="0.0" android:color="#FF9678" />
+                <item android:offset="0.52" android:color="#F05E7B" />
+                <item android:offset="1.0" android:color="#C55398" />
             </gradient>
         </aapt:attr>
     </path>
