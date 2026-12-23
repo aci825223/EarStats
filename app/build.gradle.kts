@@ -15,8 +15,8 @@ android {
         applicationId = "com.earstats.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "2.3.0"
+        versionCode = 8
+        versionName = "2.4.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
