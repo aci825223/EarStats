@@ -1,12 +1,9 @@
 package com.earstats.app.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -28,10 +25,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,9 +44,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -61,20 +61,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import com.earstats.app.data.AppThemeStyle
 import com.earstats.app.data.BarChartPoint
 import com.earstats.app.data.HourlyBucket
 import com.earstats.app.data.WeekdayBucket
+import com.earstats.app.ui.theme.EarStatsFonts
 import com.earstats.app.ui.theme.LocalEarStatsColors
+import com.earstats.app.ui.theme.LocalEarStatsThemeStyle
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -128,12 +131,14 @@ private fun angleInArc(deg: Float, startDeg: Float, sweepDeg: Float): Boolean {
     return normalizeDeg(deg - startDeg) <= sweepDeg
 }
 
-private fun angularDistanceToArc(deg: Float, startDeg: Float, sweepDeg: Float): Float {
-    if (sweepDeg <= 0.01f) return 180f
-    if (sweepDeg >= 359.5f) return 0f
-    val rel = normalizeDeg(deg - startDeg)
-    if (rel <= sweepDeg) return 0f
-    return min(rel - sweepDeg, 360f - rel)
+private fun DrawScope.drawRingHalo(brush: Brush, point: Offset, radius: Float, alpha: Float) {
+    if (radius <= 0f || alpha <= 0f) return
+    withTransform({
+        translate(point.x, point.y)
+        scale(radius, radius, pivot = Offset.Zero)
+    }) {
+        drawCircle(brush, radius = 1f, center = Offset.Zero, alpha = alpha)
+    }
 }
 
 /**
@@ -146,8 +151,12 @@ private fun lerpAngleDeg(a: Float, b: Float, t: Float): Float {
     return a + diff * t
 }
 
+private const val RingCount = 6
+
 private class ConstellationDots(
     val count: Int,
+    val ringIndex: IntArray,
+    val starPhase: FloatArray,
     val cos: FloatArray,
     val sin: FloatArray,
     val radiusFrac: FloatArray,
@@ -158,12 +167,14 @@ private class ConstellationDots(
 
 /**
  * Pre-projects the 6 concentric staggered rings (276 micro-dots) into unit polar coordinates once,
- * so the constellation Canvas never recomputes cos/sin or ring metadata while dragging or breathing.
+ * so the constellation Canvas never recomputes positions or ring metadata while dragging or breathing.
  */
 private fun buildConstellationDots(): ConstellationDots {
     val radiusSpecs = floatArrayOf(0.555f, 0.635f, 0.715f, 0.795f, 0.875f, 0.955f)
     val countSpecs = intArrayOf(32, 38, 44, 48, 54, 60)
     val total = countSpecs.sum()
+    val rings = IntArray(total)
+    val phases = FloatArray(total)
     val cosArr = FloatArray(total)
     val sinArr = FloatArray(total)
     val radiusArr = FloatArray(total)
@@ -181,6 +192,8 @@ private fun buildConstellationDots(): ConstellationDots {
         for (i in 0 until dotCount) {
             val deg = i * stepDeg + stagger
             val rad = deg * PI / 180.0
+            rings[idx] = ringIdx
+            phases[idx] = ((idx * 2.39996323) % (2 * PI)).toFloat() // Golden angle
             cosArr[idx] = cos(rad).toFloat()
             sinArr[idx] = sin(rad).toFloat()
             radiusArr[idx] = radiusSpecs[ringIdx]
@@ -190,7 +203,7 @@ private fun buildConstellationDots(): ConstellationDots {
             idx++
         }
     }
-    return ConstellationDots(total, cosArr, sinArr, radiusArr, angleArr, heatArr, featherArr)
+    return ConstellationDots(total, rings, phases, cosArr, sinArr, radiusArr, angleArr, heatArr, featherArr)
 }
 
 /**
@@ -237,32 +250,45 @@ fun RadialDotMatrixRing(
     val liveSweep = if (loArc != null && hiArc != null) lerp(loArc.sweepDeg, hiArc.sweepDeg, frac) else 0f
     val liveColor = if (loArc != null && hiArc != null) lerpColor(loArc.color, hiArc.color, frac) else colors.musicAccent
 
-    val panoramaMix by animateFloatAsState(
+    val panoramaState = animateFloatAsState(
         targetValue = if (panoramaMode) 1f else 0f,
         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
         label = "ring_panorama_mix"
     )
 
-    val shimmerTransition = rememberInfiniteTransition(label = "constellation_shimmer")
-    // Keep the animated State un-read in composition: it is only sampled inside Canvas draw scope,
-    // so the breathing shimmer invalidates draw without recomposing the ring 120 times a second.
-    val breatheState = shimmerTransition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.10f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "constellation_breathe"
-    )
+    // All three animation states are sampled only by Canvas. Use relative time for Float precision.
+    val clock = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now -> clock.floatValue = (now - start) / 1_000_000_000f }
+        }
+    }
+    val bloom = remember { Animatable(0f) }
+    LaunchedEffect(selectedIndex, panoramaMode, totalDurationMs) {
+        bloom.snapTo(0f)
+        bloom.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
+    }
 
-    // 6 concentric precision staggered rings (276 ultra-fine micro-dots) pre-projected once into
-    // unit polar coordinates so every draw frame runs zero cos/sin computations.
+    // Scratch buffers stay local to this Canvas. Compute waves once per ring / device.
+    val breath = remember { FloatArray(RingCount) }
+    val impact = remember { FloatArray(RingCount) }
+    val sectorPulse = remember(arcs.size) { FloatArray(arcs.size) }
     val dots = remember { buildConstellationDots() }
     val ownerIndex = remember(dots, arcs) {
         IntArray(dots.count) { i ->
             arcs.indexOfFirst { angleInArc(dots.angleDeg[i], it.startDeg, it.sweepDeg) }
         }
+    }
+    // Transform one feathered unit gradient for both the jewels and ambient light.
+    val halo = remember(liveColor, isLight) {
+        Brush.radialGradient(
+            0.00f to liveColor.copy(alpha = if (isLight) 0.30f else 0.52f),
+            0.42f to liveColor.copy(alpha = if (isLight) 0.10f else 0.18f),
+            1.00f to Color.Transparent,
+            center = Offset.Zero,
+            radius = 1f
+        )
     }
 
     Box(
@@ -301,113 +327,115 @@ fun RadialDotMatrixRing(
                 }
         ) {
             val radius = size.minDimension / 2f
-            val dormantColor = if (isLight) Color(0xFF14141D).copy(alpha = 0.14f) else Color.White.copy(alpha = 0.15f)
-            val breathe = breatheState.value
+            val t = clock.floatValue
+            val panoramaMix = panoramaState.value
+            val progress = bloom.value
+            val wavePos = lerp(-0.48f, 1.52f, progress)
+            val flash = 4f * progress * (1f - progress)
+            for (ring in 0 until RingCount) {
+                val ringFrac = ring.toFloat() / (RingCount - 1)
+                breath[ring] = 0.5f + 0.5f * sin(t * 1.85f - ringFrac * 4.2f)
+                val delta = (ringFrac - wavePos) / 0.22f
+                impact[ring] = if (flash > 0f) exp(-delta * delta) else 0f
+            }
+            if (panoramaMix > 0f) {
+                for (i in sectorPulse.indices) {
+                    sectorPulse[i] = sin(t * 1.55f - i * 2.399963f)
+                }
+            }
+
+            val dormantColor = if (isLight) Color(0xFF14141D) else Color.White
+            val dormantAlpha = if (isLight) 0.14f else 0.15f
             val baseDotR = 1.15.dp.toPx()
             val maxDotR = 2.25.dp.toPx()
-            val panoramaDotR = lerp(baseDotR, 1.65.dp.toPx(), panoramaMix)
+            val panoramaDotR = 1.65.dp.toPx()
             val hotBlend = if (isLight) 0.06f else 0.36f
-            // Single smooth unit-radius radial halo brush allocated once outside the 276-dot loop:
-            // silky sapphire-jewel falloff with zero concentric ring banding & zero per-dot allocation.
-            val unitDotHaloBrush = Brush.radialGradient(
-                0.00f to liveColor.copy(alpha = if (isLight) 0.30f else 0.52f),
-                0.42f to liveColor.copy(alpha = if (isLight) 0.10f else 0.18f),
-                1.00f to Color.Transparent,
-                center = Offset.Zero,
-                radius = 1f
-            )
-
-            // Soft luminous ambient cloud behind the lit sector (gives depth without washing out crisp dots)
-            if (liveSweep > 1f) {
-                val midRad = ((liveStart + liveSweep / 2f) * PI / 180.0)
-                val glowOffset = radius * (if (liveSweep > 240f) 0.15f else 0.72f)
-                val glowCenter = Offset(
-                    center.x + cos(midRad).toFloat() * glowOffset,
-                    center.y + sin(midRad).toFloat() * glowOffset
+            // Enter and leave beyond the arc. A full circle wraps seamlessly.
+            val width = (liveSweep * 0.16f).coerceIn(10f, 42f)
+            val padding = min(width, (360f - liveSweep).coerceAtLeast(0f) * 0.5f)
+            val sweepPos = (t / 4.2f % 1f) * (liveSweep + 2f * padding) - padding
+            val visibility = (liveSweep / 8f).coerceIn(0f, 1f)
+            if (visibility > 0f) {
+                val midRad = (liveStart + liveSweep * 0.5f) * PI / 180.0
+                val direction = Offset(cos(midRad).toFloat(), sin(midRad).toFloat())
+                val span = (liveSweep / 360f).coerceIn(0f, 1f)
+                val glowOffset = radius * lerp(0.68f, 0.08f, span)
+                // Keep the transparent edge inside the inscribed circle, even at 12 o'clock.
+                val glowRadius = radius * 0.99f - glowOffset
+                drawRingHalo(
+                    halo, center + direction * glowOffset, glowRadius,
+                    visibility * (0.28f + 0.07f * breath[2] + 0.10f * flash)
                 )
-                val glowRadius = radius * lerp(0.42f, 0.98f, (liveSweep / 360f).coerceIn(0f, 1f))
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            liveColor.copy(alpha = if (isLight) 0.11f else 0.16f),
-                            liveColor.copy(alpha = if (isLight) 0.03f else 0.05f),
-                            Color.Transparent
-                        ),
-                        center = glowCenter,
-                        radius = glowRadius
-                    ),
-                    radius = glowRadius,
-                    center = glowCenter
-                )
+                if (flash > 0f) {
+                    drawRingHalo(
+                        halo, center + direction * (radius * 0.71f),
+                        radius * lerp(0.12f, 0.28f, progress), visibility * flash * 0.65f
+                    )
+                }
             }
 
             for (dotIdx in 0 until dots.count) {
+                val ring = dots.ringIndex[dotIdx]
+                val wave = breath[ring]
+                val hit = impact[ring]
                 val r = radius * dots.radiusFrac[dotIdx]
-                val pt = Offset(
-                    center.x + dots.cos[dotIdx] * r,
-                    center.y + dots.sin[dotIdx] * r
-                )
-                val deg = dots.angleDeg[dotIdx]
-                val distToActive = angularDistanceToArc(deg, liveStart, liveSweep)
-                // Feathered organic falloff at sector edges (looks like a glowing cloud rather than a harsh pie cut!)
-                val featherDeg = dots.featherDeg[dotIdx]
-                val activeIntensity = when {
-                    liveSweep <= 0.1f -> 0f
-                    distToActive <= 0f -> 1f
-                    distToActive < featherDeg -> (1f - distToActive / featherDeg).pow(1.8f)
-                    else -> 0f
-                }
+                val pt = Offset(center.x + dots.cos[dotIdx] * r, center.y + dots.sin[dotIdx] * r)
+                val rel = normalizeDeg(dots.angleDeg[dotIdx] - liveStart)
+                val distance = min(rel - liveSweep, 360f - rel).coerceAtLeast(0f)
+                val edge = (1f - distance / dots.featherDeg[dotIdx]).coerceAtLeast(0f)
+                val active = edge * edge * visibility
 
-                if (activeIntensity > 0.03f) {
-                    val ringHeat = dots.heat[dotIdx]
-                    val dotR = lerp(baseDotR, maxDotR, activeIntensity) *
-                        ringHeat * (0.95f + 0.05f * breathe)
-                    val haloR = dotR * lerp(1.8f, 3.6f, activeIntensity)
-                    translate(pt.x, pt.y) {
-                        scale(haloR, haloR, pivot = Offset.Zero) {
-                            drawCircle(
-                                brush = unitDotHaloBrush,
-                                radius = 1f,
-                                center = Offset.Zero,
-                                alpha = activeIntensity
-                            )
-                        }
+                var dotR = baseDotR
+                var core = dormantColor
+                if (active < 1f) {
+                    val phase = dots.starPhase[dotIdx]
+                    val twinkle = 0.98f + 0.20f * sin(t * (1.1f + phase * 0.17f) + phase)
+                    core = dormantColor.copy(alpha = dormantAlpha * (twinkle + 0.34f * hit))
+                    dotR *= 1f + 0.08f * hit
+                    val owner = ownerIndex[dotIdx]
+                    if (panoramaMix > 0f && owner >= 0) {
+                        val pulse = sectorPulse[owner]
+                        val alpha = (if (isLight) 0.42f else 0.46f) + 0.08f * pulse + 0.18f * hit
+                        core = lerpColor(core, arcs[owner].color.copy(alpha = alpha), panoramaMix)
+                        dotR = lerp(dotR, panoramaDotR * (1f + 0.07f * pulse + 0.14f * hit), panoramaMix)
                     }
-                    val hotCore = lerpColor(
-                        liveColor,
-                        Color.White,
-                        hotBlend * activeIntensity * ringHeat.coerceAtMost(1f)
-                    )
-                    drawCircle(
-                        color = hotCore.copy(alpha = lerp(0.24f, 1f, activeIntensity)),
-                        radius = dotR,
-                        center = pt
-                    )
-                } else if (panoramaMix > 0.02f) {
-                    val owner = arcs.getOrNull(ownerIndex[dotIdx])
-                    if (owner != null && owner.durationMs > 0L) {
-                        drawCircle(
-                            color = owner.color.copy(alpha = (if (isLight) 0.42f else 0.46f) * panoramaMix),
-                            radius = panoramaDotR,
-                            center = pt
-                        )
-                    } else {
-                        drawCircle(color = dormantColor, radius = baseDotR, center = pt)
-                    }
-                } else {
-                    drawCircle(color = dormantColor, radius = baseDotR, center = pt)
                 }
+                if (active > 0f) {
+                    // Include the feather's distance outside the arc so neither tail flashes on wrap.
+                    val gap = abs(rel - sweepPos)
+                    val angularGap = min(gap, abs(360f - gap))
+                    val x = ((angularGap + distance) / width).coerceAtMost(1f)
+                    val pearl = 1f - x * x * (3f - 2f * x)
+                    val heat = dots.heat[dotIdx]
+                    val scale = lerp(0.90f, 1.24f, wave) * (1f + 0.20f * hit + 0.05f * pearl)
+                    dotR = lerp(dotR, maxDotR * heat * scale, active)
+                    val haloR = min(radius - r, dotR * (3.3f + 0.85f * pearl + 0.6f * hit))
+                    val light = (0.68f + 0.22f * wave + 0.27f * pearl + 0.35f * hit).coerceAtMost(1f)
+                    drawRingHalo(halo, pt, haloR, active * light)
+                    val white = hotBlend * heat + 0.12f * wave + 0.29f * pearl + 0.25f * hit
+                    val hotCore = lerpColor(liveColor, Color.White, white.coerceAtMost(0.88f))
+                    core = if (active == 1f) hotCore else lerpColor(core, hotCore, active)
+                }
+                drawCircle(color = core, radius = dotR, center = pt)
             }
         }
 
-        // Sculptural editorial center readout
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            DurationText(
+        // Keep long durations and larger font scales inside the opening.
+        val style = LocalEarStatsThemeStyle.current
+        Column(Modifier.fillMaxWidth(0.48f), horizontalAlignment = Alignment.CenterHorizontally) {
+            RollingDurationText(
                 durationMs = totalDurationMs,
                 numberSize = 31.sp,
                 unitSize = 14.sp,
                 color = colors.textPrimary,
-                mutedUnitColor = colors.textSecondary
+                mutedUnitColor = colors.textSecondary,
+                numberFontFamily = if (style == AppThemeStyle.PAPER) {
+                    EarStatsFonts.NotoSerif
+                } else {
+                    EarStatsFonts.OutfitDisplay
+                },
+                numberWeight = if (style == AppThemeStyle.CLASSIC) FontWeight.SemiBold else FontWeight.Light,
+                unitWeight = FontWeight.Medium
             )
             Spacer(Modifier.height(5.dp))
             Text(

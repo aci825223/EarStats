@@ -343,7 +343,11 @@ class MainActivity : ComponentActivity() {
                                                 onOpenDevice = vm::openDeviceDetail,
                                                 onMetricModeChange = vm::setDevicesMetricMode,
                                                 onActiveAccentChanged = { devicesAmbientTint = it },
-                                                modifier = page
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .windowInsetsPadding(
+                                                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                                                    )
                                             )
                                             3 -> SettingsSheet(
                                                 settings = uiState.settings,

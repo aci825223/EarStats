@@ -29,13 +29,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -246,10 +251,38 @@ fun DevicesScreen(
         }
     }
 
+    val listState = rememberLazyListState()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
     Box(modifier.fillMaxSize()) {
+        // Full-bleed edge-to-edge immersive aurora + expansive 340-star 3D galaxy right behind
+        // the status bar, header, hero readout, and upper carousel — ZERO top/bottom cut seams!
+        if (items.isNotEmpty() && !listMode) {
+            AcousticParticleNebula(
+                accentColor = activeAccent,
+                swipeProgress = continuousPage,
+                mode = NebulaMode.ORBITAL_HALO,
+                showStars = nebulaHeroMode,
+                starCenterYFraction = 0.48f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.76f)
+                    .graphicsLayer {
+                        val scrollPx = if (listState.firstVisibleItemIndex == 0) {
+                            listState.firstVisibleItemScrollOffset.toFloat()
+                        } else {
+                            900f
+                        }
+                        translationY = -scrollPx * 0.34f
+                        alpha = (1f - scrollPx / 780f).coerceIn(0f, 1f)
+                    }
+            )
+        }
+
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 14.dp, bottom = 122.dp),
+            contentPadding = PaddingValues(top = statusTop + 14.dp, bottom = 122.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Ultra-clean editorial header (no redundant settings gear or bulky segmented control!)
@@ -475,26 +508,20 @@ fun DevicesScreen(
                             Box(
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(292.dp)
+                                    .height(296.dp)
                                     .clickable(interactionSource = null, indication = null) {
                                         nebulaHeroMode = false
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                AcousticParticleNebula(
-                                    accentColor = activeAccent,
-                                    swipeProgress = continuousPage,
-                                    mode = NebulaMode.ORBITAL_HALO,
-                                    modifier = Modifier.fillMaxSize()
-                                )
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     RollingDurationText(
                                         durationMs = totalMs,
-                                        numberSize = 40.sp,
-                                        unitSize = 15.sp,
+                                        numberSize = 44.sp,
+                                        unitSize = 16.sp,
                                         color = c.textPrimary,
                                         mutedUnitColor = c.textSecondary,
                                         numberFontFamily = numFont,
@@ -502,8 +529,8 @@ fun DevicesScreen(
                                         unitWeight = FontWeight.Medium
                                     )
                                     Text(
-                                        text = if (isWear) "全部耳机使用时长" else "全部耳机听歌时长",
-                                        color = c.textSecondary,
+                                        text = if (isWear) "全部耳机使用时长 · 点按切换星环" else "全部耳机听歌时长 · 点按切换星环",
+                                        color = c.textSecondary.copy(alpha = 0.82f),
                                         fontSize = 12.sp
                                     )
                                 }
