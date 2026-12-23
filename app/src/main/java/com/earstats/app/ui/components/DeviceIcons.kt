@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.earstats.app.R
 import com.earstats.app.data.DeviceIconKey
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 
 val DeviceIconKey.displayLabel: String
@@ -63,7 +62,7 @@ fun DeviceIcon(
     modifier: Modifier = Modifier,
     tint: Color? = null
 ) {
-    val isLight = LocalEarStatsColors.current == EarStatsLightColors
+    val isLight = LocalEarStatsColors.current.isLight
     Box(
         modifier = modifier
             .size(64.dp)
@@ -129,7 +128,7 @@ fun DeviceVisual(
     framed: Boolean = false
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val bitmap = rememberDevicePhotoBitmap(photoPath)
     val shape = RoundedCornerShape(cornerRadius)
 

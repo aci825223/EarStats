@@ -14,6 +14,16 @@ enum class MetricMode { WEAR, MUSIC }
 enum class StatsPeriod { WEEK, MONTH, YEAR, ALL }
 enum class SettingsMountTarget { BOTH, BLUETOOTH, SOUND, HOME }
 enum class ThemeMode { DARK, LIGHT, SYSTEM }
+enum class AppThemeStyle(
+    val label: String,
+    val subtitle: String,
+    val englishTag: String
+) {
+    CLASSIC("经典", "原有暗夜黑曜 / 暖瓷白液态玻璃", "Classic"),
+    LUMEN("流光", "液态玻璃 · 晨昏暖光 · 浅色", "Lumen"),
+    NOCTURNE("夜航", "暗色丝绒 · 霓光细线 · 深色", "Nocturne"),
+    PAPER("纸本", "纸与墨 · 衬线书卷 · 浅色", "Paper")
+}
 enum class NotificationVisualizerStyle(
     val label: String,
     val subtitle: String,
@@ -128,5 +138,6 @@ data class AppSettingsState(
     val onboardingCompleted: Boolean = false,
     val liveNotificationRichStyle: Boolean = true,
     val earRestIntervalMinutes: Int = 0,
-    val notificationVisualizerStyle: NotificationVisualizerStyle = NotificationVisualizerStyle.MOONLIT_TIDE
+    val notificationVisualizerStyle: NotificationVisualizerStyle = NotificationVisualizerStyle.MOONLIT_TIDE,
+    val appThemeStyle: AppThemeStyle = AppThemeStyle.CLASSIC
 )

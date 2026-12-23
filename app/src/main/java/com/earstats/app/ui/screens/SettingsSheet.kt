@@ -38,9 +38,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.earstats.app.data.AppSettingsState
+import com.earstats.app.data.AppThemeStyle
 import com.earstats.app.data.SettingsMountTarget
 import com.earstats.app.data.ThemeMode
 import com.earstats.app.ui.MainViewModel
+import com.earstats.app.ui.components.AppThemeStylePicker
 import com.earstats.app.ui.components.CircularIconButton
 import com.earstats.app.ui.components.FlatSegmentedControl
 import com.earstats.app.ui.components.LiquidGlassBadge
@@ -245,12 +247,30 @@ fun SettingsSheet(
             }
             item(key = "appearance_motion", contentType = "card") {
             MatteCard(Modifier.fillMaxWidth()) {
-                SectionLabel("外观与动效")
-                FlatSegmentedControl(
-                    listOf("深色", "浅色", "跟随系统"),
-                    settings.themeMode.ordinal,
-                    { vm.updateThemeMode(ThemeMode.entries[it]) }
+                SectionLabel("外观与主题风格")
+                AppThemeStylePicker(
+                    selectedStyle = settings.appThemeStyle,
+                    onSelectStyle = vm::updateAppThemeStyle,
+                    modifier = Modifier.fillMaxWidth()
                 )
+                AnimatedVisibility(
+                    visible = settings.appThemeStyle == AppThemeStyle.CLASSIC,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text("经典主题明暗模式", fontSize = 13.sp, color = c.textSecondary)
+                        Spacer(Modifier.height(8.dp))
+                        FlatSegmentedControl(
+                            listOf("深色", "浅色", "跟随系统"),
+                            settings.themeMode.ordinal,
+                            { vm.updateThemeMode(ThemeMode.entries[it]) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = c.borderHairline)
                 Spacer(Modifier.height(14.dp))
                 val speed = settings.animationSpeed.coerceIn(0.4f, 1.5f)
                 val speedTag = when {

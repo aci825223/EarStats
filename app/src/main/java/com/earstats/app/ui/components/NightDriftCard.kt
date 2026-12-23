@@ -25,7 +25,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.earstats.app.features.NightDriftCandidate
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import java.time.Instant
 import java.time.ZoneId
@@ -46,7 +45,7 @@ fun NightDriftCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val moonTint = if (isLight) Color(0xFF5B67D8) else Color(0xFF93A8FF)
     val timeLabel = remember(candidate.dockedAtMs) {
         dockTimeFormatter.format(Instant.ofEpochMilli(candidate.dockedAtMs).atZone(ZoneId.systemDefault()))

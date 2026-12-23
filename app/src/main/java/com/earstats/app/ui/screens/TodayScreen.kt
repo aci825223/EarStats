@@ -30,8 +30,8 @@ import com.earstats.app.features.EarRestStatus
 import com.earstats.app.features.NightDriftCandidate
 import com.earstats.app.ui.MainUiState
 import com.earstats.app.ui.components.*
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
+import com.earstats.app.ui.theme.LocalEarStatsThemeStyle
 import kotlinx.coroutines.delay
 import java.io.File
 import java.time.*
@@ -86,6 +86,24 @@ fun TodayScreen(
     onDismissNightDrift: (NightDriftCandidate) -> Unit = {},
     onToast: (String) -> Unit = {}
 ) {
+    val themeStyle = LocalEarStatsThemeStyle.current
+    if (themeStyle != AppThemeStyle.CLASSIC) {
+        ThemedTodayScreen(
+            themeStyle = themeStyle,
+            uiState = uiState,
+            onOpenDevice = onOpenDevice,
+            onShareSummary = onShareSummary,
+            permissionVersion = permissionVersion,
+            onSelectMood = onSelectMood,
+            onOpenRecentTracks = onOpenRecentTracks,
+            onShareVinylPoster = onShareVinylPoster,
+            onConfirmNightDrift = onConfirmNightDrift,
+            onDismissNightDrift = onDismissNightDrift,
+            onToast = onToast,
+            modifier = modifier
+        )
+        return
+    }
     val c = LocalEarStatsColors.current
     val context = LocalContext.current
     val accessGranted = remember(context, permissionVersion) { EarStatsMediaListenerService.isAccessGranted(context) }
@@ -187,7 +205,7 @@ fun TodayScreen(
             if (today.todaySessions.isEmpty()) item(key = "sessions_empty", contentType = "note") { Note("今天还没有已结束的佩戴记录") }
             items(today.todaySessions, key = { it.id }, contentType = { "session_card" }) { session ->
                 val device = devices[session.deviceId]
-                val accent = DeviceAccentPalette.resolve(session.deviceId, device?.accentColorHex, c == EarStatsLightColors)
+                val accent = DeviceAccentPalette.resolve(session.deviceId, device?.accentColorHex, c.isLight)
                 MatteCard(Modifier.fillMaxWidth(), onClick = { onOpenDevice(session.deviceId) }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         DeviceVisual(
@@ -301,7 +319,7 @@ private fun LiveConnection(
             return@MatteCard
         }
         val accent = device?.let {
-            DeviceAccentPalette.resolve(it.deviceId, it.accentColorHex, c == EarStatsLightColors)
+            DeviceAccentPalette.resolve(it.deviceId, it.accentColorHex, c.isLight)
         } ?: c.safeGreen
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {

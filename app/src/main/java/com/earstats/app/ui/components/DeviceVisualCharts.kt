@@ -62,7 +62,6 @@ import androidx.compose.ui.util.lerp
 import com.earstats.app.data.BarChartPoint
 import com.earstats.app.data.HourlyBucket
 import com.earstats.app.data.WeekdayBucket
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import kotlin.math.PI
 import kotlin.math.abs
@@ -213,7 +212,7 @@ fun RadialDotMatrixRing(
     ringSize: Dp = 308.dp
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val haptic = LocalHapticFeedback.current
 
     val arcs = remember(slices) { computeRingArcs(slices) }
@@ -442,7 +441,7 @@ fun DeviceDualCurveChart(
     selectionResetKey: Any = Unit
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val measurer = rememberTextMeasurer()
     val selectedState = remember(selectionResetKey) { mutableIntStateOf(-1) }
     val selectedIdx = selectedState.intValue
@@ -767,7 +766,7 @@ fun PolarHourClockChart(
     size: Dp = 152.dp
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val measurer = rememberTextMeasurer()
     val haptic = LocalHapticFeedback.current
     val fractions = remember(buckets) {
@@ -904,7 +903,7 @@ fun WeekdayBubbleTrack(
     selectionResetKey: Any = Unit
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val totalMs = remember(buckets) { buckets.sumOf { it.durationMs }.coerceAtLeast(1L) }
     val ordered = remember(buckets) {
         val map = buckets.associateBy { it.dayOfWeek }

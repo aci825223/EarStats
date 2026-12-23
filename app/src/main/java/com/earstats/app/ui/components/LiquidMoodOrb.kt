@@ -83,7 +83,6 @@ import com.earstats.app.data.DailyMoodPoint
 import com.earstats.app.data.MoodAnalyzer
 import com.earstats.app.data.MoodSummary
 import com.earstats.app.data.MoodType
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -277,7 +276,7 @@ fun LiquidMoodOrbCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val orbStageBackdrop = rememberLayerBackdrop()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current

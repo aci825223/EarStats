@@ -61,8 +61,16 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
-import com.earstats.app.ui.theme.EarStatsLightColors
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
+import com.earstats.app.data.AppThemeStyle
 import com.earstats.app.ui.theme.LocalEarStatsColors
+import com.earstats.app.ui.theme.LocalEarStatsThemeStyle
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -369,7 +377,20 @@ fun EarStatsLiquidBottomBar(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalEarStatsColors.current
-    val isLightTheme = colors == EarStatsLightColors
+    val themeStyle = LocalEarStatsThemeStyle.current
+
+    if (themeStyle != AppThemeStyle.CLASSIC) {
+        ThemedFloatingBottomBar(
+            themeStyle = themeStyle,
+            selectedTab = selectedTab,
+            onTabSelected = onTabSelected,
+            backdrop = backdrop,
+            modifier = modifier
+        )
+        return
+    }
+
+    val isLightTheme = colors.isLight
     val inactiveColor = if (isLightTheme) Color(0xFF6B6B7A) else Color(0xFF8A8A98)
 
     LiquidBottomTabs(
@@ -400,6 +421,183 @@ fun EarStatsLiquidBottomBar(
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                     )
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemedFloatingBottomBar(
+    themeStyle: AppThemeStyle,
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit,
+    backdrop: Backdrop,
+    modifier: Modifier = Modifier
+) {
+    val isPaper = themeStyle == AppThemeStyle.PAPER
+    val isLumen = themeStyle == AppThemeStyle.LUMEN
+    val dockHeight = if (isPaper) 60.dp else 64.dp
+    val innerPad = 5.dp
+    val pillHeight = dockHeight - innerPad * 2
+
+    val capsule = remember { Capsule() }
+    val lumenPillBrush = remember {
+        Brush.horizontalGradient(listOf(Color(0xFFFF7A4D), Color(0xFFE0407F)))
+    }
+    val containerSurface = when (themeStyle) {
+        AppThemeStyle.LUMEN -> Color(0xFFFFFCFA).copy(alpha = 0.80f)
+        AppThemeStyle.NOCTURNE -> Color(0xFF1E1317).copy(alpha = 0.72f)
+        AppThemeStyle.PAPER -> Color(0xFF2A1D16)
+        AppThemeStyle.CLASSIC -> Color(0xFF131318).copy(alpha = 0.78f)
+    }
+    val rimBrush = remember(themeStyle) {
+        when (themeStyle) {
+            AppThemeStyle.LUMEN -> Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.95f), Color(0xFFFF7A4D).copy(alpha = 0.16f))
+            )
+            AppThemeStyle.NOCTURNE -> Brush.verticalGradient(
+                listOf(Color(0xFFFFF5F0).copy(alpha = 0.16f), Color(0xFFFFF5F0).copy(alpha = 0.05f))
+            )
+            AppThemeStyle.PAPER -> Brush.verticalGradient(
+                listOf(Color(0xFFF3ECDF).copy(alpha = 0.18f), Color.Transparent)
+            )
+            AppThemeStyle.CLASSIC -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.2f), Color.Transparent))
+        }
+    }
+    val shadowColor = when (themeStyle) {
+        AppThemeStyle.LUMEN -> Color(0xFFBE4654).copy(alpha = 0.24f)
+        AppThemeStyle.NOCTURNE -> Color.Black.copy(alpha = 0.65f)
+        AppThemeStyle.PAPER -> Color(0xFF2A1D16).copy(alpha = 0.36f)
+        AppThemeStyle.CLASSIC -> Color.Black.copy(alpha = 0.30f)
+    }
+
+    val containerMod = if (isPaper) {
+        Modifier
+            .shadow(elevation = 14.dp, shape = CircleShape, ambientColor = shadowColor, spotColor = shadowColor)
+            .clip(CircleShape)
+            .background(containerSurface)
+            .border(0.8.dp, rimBrush, CircleShape)
+    } else {
+        Modifier
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { capsule },
+                effects = {
+                    vibrancy()
+                    blur(10.dp.toPx())
+                    lens(12.dp.toPx(), 16.dp.toPx(), depthEffect = true)
+                },
+                highlight = { Highlight.Default.copy(alpha = if (isLumen) 0.75f else 0.28f) },
+                shadow = { Shadow(radius = 14.dp, color = shadowColor) },
+                onDrawSurface = { drawRect(containerSurface) }
+            )
+            .border(0.9.dp, rimBrush, CircleShape)
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(dockHeight)
+            .then(containerMod)
+            .padding(innerPad),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val count = EarStatsTabs.size
+        val slotWidth = maxWidth / count
+        val targetOffset = slotWidth * selectedTab.coerceIn(0, count - 1)
+        val indicatorOffset by animateDpAsState(
+            targetValue = targetOffset,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+            label = "themed_dock_indicator"
+        )
+
+        // Silky spring-gliding active pill
+        Box(
+            Modifier
+                .offset(x = indicatorOffset)
+                .width(slotWidth)
+                .height(pillHeight)
+                .then(
+                    when (themeStyle) {
+                        AppThemeStyle.LUMEN -> Modifier
+                            .shadow(8.dp, CircleShape, ambientColor = Color(0xFFE0407F).copy(alpha = 0.40f), spotColor = Color(0xFFE0407F).copy(alpha = 0.45f))
+                            .clip(CircleShape)
+                            .background(lumenPillBrush)
+                        AppThemeStyle.NOCTURNE -> Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFFFFF5F0).copy(alpha = 0.12f))
+                            .border(0.8.dp, Color(0xFFFFF5F0).copy(alpha = 0.12f), CircleShape)
+                        AppThemeStyle.PAPER -> Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFFF3ECDF))
+                        AppThemeStyle.CLASSIC -> Modifier
+                    }
+                )
+        )
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight()
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            EarStatsTabs.forEachIndexed { index, tab ->
+                val selected = index == selectedTab
+                val contentColor = when (themeStyle) {
+                    AppThemeStyle.LUMEN -> if (selected) Color.White else Color(0xFF6E5A5F)
+                    AppThemeStyle.NOCTURNE -> if (selected) Color(0xFFFFF5F0) else Color(0xFFFFF5F0).copy(alpha = 0.42f)
+                    AppThemeStyle.PAPER -> if (selected) Color(0xFF2A1D16) else Color(0xFFF3ECDF).copy(alpha = 0.76f)
+                    AppThemeStyle.CLASSIC -> Color.White
+                }
+                val painter = rememberVectorPainter(tab.icon)
+                val iconFilter = remember(contentColor) { ColorFilter.tint(contentColor) }
+
+                if (isPaper) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable(interactionSource = null, indication = null, role = Role.Tab) {
+                                onTabSelected(index)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                    ) {
+                        Box(Modifier.size(17.dp).paint(painter, colorFilter = iconFilter))
+                        BasicText(
+                            text = tab.label,
+                            style = TextStyle(
+                                color = contentColor,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable(interactionSource = null, indication = null, role = Role.Tab) {
+                                onTabSelected(index)
+                            },
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(Modifier.size(22.dp).paint(painter, colorFilter = iconFilter))
+                        BasicText(
+                            text = tab.label,
+                            style = TextStyle(
+                                color = contentColor,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        )
+                    }
+                }
             }
         }
     }

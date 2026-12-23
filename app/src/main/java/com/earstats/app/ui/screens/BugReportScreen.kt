@@ -59,7 +59,6 @@ import com.earstats.app.ui.components.LiquidGlassPillButton
 import com.earstats.app.ui.components.LiquidToggle
 import com.earstats.app.ui.components.LocalGlassBackdrop
 import com.earstats.app.ui.components.MatteCard
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,7 +79,7 @@ fun BugReportScreen(
 ) {
     val context = LocalContext.current
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val backdrop = LocalGlassBackdrop.current
     val scope = rememberCoroutineScope()
 
@@ -498,7 +497,7 @@ private fun FeedbackTextField(
     minLines: Int = 1
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val shape = RoundedCornerShape(14.dp)
     val bg = if (isLight) Color.Black.copy(alpha = 0.035f) else Color.White.copy(alpha = 0.06f)
 

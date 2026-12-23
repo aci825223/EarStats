@@ -190,6 +190,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateSettingsMountTarget(target: SettingsMountTarget) = setting { copy(settingsMountTarget=target) }
     fun updateHideLauncherIcon(hidden: Boolean) = setting { copy(hideLauncherIcon=hidden) }
     fun updateThemeMode(mode: ThemeMode) = setting { copy(themeMode=mode) }
+    fun updateAppThemeStyle(style: AppThemeStyle) = setting { copy(appThemeStyle = style) }
     fun updateUseXposedSystemCollector(enabled: Boolean) = setting { copy(useXposedSystemCollector=enabled) }
     fun updateBackgroundServiceEnabled(enabled: Boolean) = mutate {
         it.updateSettings(it.prefs.settings().copy(backgroundServiceEnabled=enabled)); applyMonitorSetting(getApplication(),enabled)

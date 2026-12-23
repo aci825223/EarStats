@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.earstats.app.data.HeadphoneDevice
 import com.earstats.app.data.NotificationVisualizerStyle
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import kotlin.math.PI
 import kotlin.math.exp
@@ -93,7 +92,7 @@ fun NotificationVisualizerPicker(
     modifier: Modifier = Modifier
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val haptic = LocalHapticFeedback.current
 
     // Single shared time source: written once per frame, read only in draw scopes.
@@ -250,7 +249,7 @@ private fun PreviewModeToggle(
     modifier: Modifier = Modifier
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     Row(
         modifier
             .fillMaxWidth()
@@ -284,7 +283,7 @@ private fun ModeToggleSegment(
     modifier: Modifier = Modifier
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val selectedBg = if (isLight) Color(0xFF14151B) else Color(0xFFF6F7FB)
     val selectedFg = if (isLight) Color.White else Color(0xFF0A0A0E)
     Box(

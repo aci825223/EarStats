@@ -1,5 +1,7 @@
 package com.earstats.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -12,6 +14,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextLayoutResult
@@ -170,6 +173,13 @@ private class CartesianStats(val low: Double, val high: Double, val ticks: List<
     val selectedState = remember(samples) { mutableIntStateOf(-1) }
     val selected = selectedState.intValue
     val n = samples.size
+    // Spring-bloom choreography: a fresh Animatable(0f) is created for every new series signature so a
+    // period switch never flashes the fully-drawn shape, then it springs 0f -> 1f. The value is only
+    // read inside onDrawBehind, keeping the bloom at zero recompositions per frame.
+    val bloom = remember(samples, kind) { Animatable(0f) }
+    LaunchedEffect(bloom) {
+        bloom.animateTo(1f, spring(dampingRatio = 0.82f, stiffness = 260f))
+    }
     val stats = remember(samples, kind) {
         val peak = samples.maxOfOrNull { it.value } ?: 0.0
         val low = if (kind == Plot.Volume) minOf(50.0, samples.filter { it.value > 0 }.minOfOrNull { it.value } ?: 50.0) else 0.0
@@ -212,9 +222,12 @@ private class CartesianStats(val low: Double, val high: Double, val ticks: List<
                     val lineStroke = 2.dp.toPx()
                     val accentDim = accent.copy(alpha = .45f)
                     val accentFill = accent.copy(alpha = .09f)
+                    val accentCrown = accent.copy(alpha = .16f)
 
                     val xs = FloatArray(n)
                     val ys = FloatArray(n)
+                    val grownY = FloatArray(n)
+                    val wave = FloatArray(n)
                     for (i in 0 until n) {
                         xs[i] = (i + .5f) * step
                         val norm = if (range > 0.0) ((samples[i].value - stats.low) / range).coerceIn(0.0, 1.0).toFloat() else 0f
@@ -226,15 +239,10 @@ private class CartesianStats(val low: Double, val high: Double, val ticks: List<
                         val l = tickLabels[i]
                         yy to (l to Offset(w + 6.dp.toPx(), yy - l.size.height / 2f))
                     }
-                    val areaPath: Path? = if (kind == Plot.Area && n > 0) {
-                        Path().apply {
-                            moveTo(xs[0], ys[0])
-                            for (i in 1 until n) lineTo(xs[i], ys[i])
-                            lineTo(xs[n - 1], bottom)
-                            lineTo(xs[0], bottom)
-                            close()
-                        }
-                    } else null
+                    val bloomPath = Path()
+                    val waveDenom = (n - 1).coerceAtLeast(1).toFloat()
+                    val barWaveSpan = .40f
+                    val lineWaveSpan = .30f
 
                     // Decimate axis labels, not samples, when a daily series would collide.
                     val labelLayouts = samples.map { measure.measure(it.label, style) }
@@ -255,31 +263,87 @@ private class CartesianStats(val low: Double, val high: Double, val ticks: List<
                             drawLine(borderColor, Offset(0f, yy), Offset(w, yy), hairlineStroke)
                             drawText(label.first, topLeft = label.second)
                         }
-                        var lastIdx = -1
-                        for (i in 0 until n) {
-                            val px = xs[i]
-                            val py = ys[i]
-                            when (kind) {
-                                Plot.Bars -> if (samples[i].value > 0) {
+                        // Draw-phase read of the spring clock: 0 recompositions per frame.
+                        val b = bloom.value
+                        val over = (b - 1f).coerceAtLeast(0f)
+                        when (kind) {
+                            Plot.Bars -> {
+                                val invSpan = 1f / (1f - barWaveSpan)
+                                for (i in 0 until n) {
+                                    if (samples[i].value <= 0) continue
+                                    // Gentle left-to-right wave delay per bar.
+                                    val delay = barWaveSpan * i / waveDenom
+                                    val local = ((b - delay) * invSpan).coerceIn(0f, 1f) + over
+                                    if (local <= 0.001f) continue
+                                    val px = xs[i]
+                                    val h = ((bottom - ys[i]) * local).coerceAtMost(bottom)
+                                    if (h <= 0f) continue
+                                    val halfW = barMaxW / 2f
+                                    val r = min(barRadius.x, h / 2f)
+                                    if (local < 0.998f) {
+                                        // Soft water-spring crown that trails the rising bar and fades on settle.
+                                        drawRoundRect(
+                                            color = accentCrown,
+                                            topLeft = Offset(px - halfW - 1.5f, bottom - h - 2f),
+                                            size = Size(barMaxW + 3f, h + 2f),
+                                            cornerRadius = CornerRadius(r + 1.5f, r + 1.5f)
+                                        )
+                                    }
                                     drawRoundRect(
                                         color = if (sel == -1 || i == sel) accent else accentDim,
-                                        topLeft = Offset(px - barMaxW / 2, py),
-                                        size = Size(barMaxW, bottom - py),
-                                        cornerRadius = barRadius
+                                        topLeft = Offset(px - halfW, bottom - h),
+                                        size = Size(barMaxW, h),
+                                        cornerRadius = CornerRadius(r, r)
                                     )
                                 }
-                                Plot.Area, Plot.Volume -> {
-                                    if (kind == Plot.Volume && samples[i].value <= 0) {
-                                        lastIdx = -1
-                                    } else {
-                                        if (lastIdx >= 0) drawLine(accent, Offset(xs[lastIdx], ys[lastIdx]), Offset(px, py), lineStroke, StrokeCap.Round)
+                            }
+                            Plot.Area, Plot.Volume -> {
+                                val invSpan = 1f / (1f - lineWaveSpan)
+                                var grownCount = 0
+                                for (i in 0 until n) {
+                                    val delay = lineWaveSpan * i / waveDenom
+                                    val local = ((b - delay) * invSpan).coerceIn(0f, 1f) + over
+                                    wave[i] = local
+                                    grownY[i] = bottom - (bottom - ys[i]) * local
+                                    if (local > 0.02f) grownCount = i + 1
+                                }
+                                val revealRight = w * (0.08f + 0.92f * b.coerceIn(0f, 1f))
+                                clipRect(left = 0f, top = 0f, right = revealRight, bottom = size.height) {
+                                    // Area welling up from the baseline as the wave unfurls.
+                                    if (kind == Plot.Area && grownCount > 0) {
+                                        bloomPath.reset()
+                                        bloomPath.moveTo(xs[0], bottom)
+                                        for (i in 0 until grownCount) bloomPath.lineTo(xs[i], grownY[i])
+                                        bloomPath.lineTo(xs[grownCount - 1], bottom)
+                                        bloomPath.close()
+                                        drawPath(bloomPath, accentFill)
+                                    }
+                                    var lastIdx = -1
+                                    for (i in 0 until n) {
+                                        val local = wave[i]
+                                        if (kind == Plot.Volume && samples[i].value <= 0) {
+                                            lastIdx = -1
+                                            continue
+                                        }
+                                        if (local <= 0.02f) {
+                                            lastIdx = -1
+                                            continue
+                                        }
+                                        val px = xs[i]
+                                        val py = grownY[i]
+                                        if (lastIdx >= 0) drawLine(accent, Offset(xs[lastIdx], grownY[lastIdx]), Offset(px, py), lineStroke, StrokeCap.Round)
                                         lastIdx = i
-                                        drawCircle(accent, if (i == sel) selectedDotR else dotR, Offset(px, py))
+                                        val dotCenter = Offset(px, py)
+                                        val baseR = if (i == sel) selectedDotR else dotR
+                                        if (local < 0.998f) {
+                                            // Soft bloom halo around points that are still springing in.
+                                            drawCircle(accentCrown, baseR * (2.4f + 1.6f * (1f - local)), dotCenter)
+                                        }
+                                        drawCircle(accent, baseR * local.coerceIn(0f, 1.08f), dotCenter)
                                     }
                                 }
                             }
                         }
-                        if (areaPath != null) drawPath(areaPath, accentFill)
                         placedLabels.forEach { (l, topLeft) -> drawText(l, topLeft = topLeft) }
                     }
                 }

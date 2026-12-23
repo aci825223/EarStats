@@ -78,8 +78,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.lerp
-import com.earstats.app.ui.theme.EarStatsLightColors
+import com.earstats.app.data.AppThemeStyle
 import com.earstats.app.ui.theme.LocalEarStatsColors
+import com.earstats.app.ui.theme.LocalEarStatsThemeStyle
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -115,54 +116,164 @@ fun AmbientObsidianBackdrop(
     ambientTint: Color = Color(0xFF7C6BFF),
     modifier: Modifier = Modifier
 ) {
+    val themeStyle = LocalEarStatsThemeStyle.current
     val animatedTint by animateColorAsState(
         targetValue = ambientTint,
         animationSpec = tween(durationMillis = 520),
         label = "ambient_backdrop_tint"
     )
-    // Complementary soft harmonic accent (warm amber or cool cyan balance)
     val harmonicTint = remember(animatedTint, isLight) {
         if (isLight) Color(0xFF38BDF8) else Color(0xFF2DD4BF)
     }
     Box(
         modifier = modifier.drawWithCache {
-            val topBloomCenter = Offset(size.width * 0.28f, size.height * 0.14f)
-            val topRadius = (size.width * 0.92f).coerceAtLeast(1f)
-            val topBrush = Brush.radialGradient(
-                colors = listOf(
-                    animatedTint.copy(alpha = if (isLight) 0.12f else 0.17f),
-                    animatedTint.copy(alpha = if (isLight) 0.04f else 0.055f),
-                    Color.Transparent
-                ),
-                center = topBloomCenter,
-                radius = topRadius
-            )
-            val midBloomCenter = Offset(size.width * 0.86f, size.height * 0.50f)
-            val midRadius = (size.width * 0.80f).coerceAtLeast(1f)
-            val midBrush = Brush.radialGradient(
-                colors = listOf(
-                    harmonicTint.copy(alpha = if (isLight) 0.08f else 0.10f),
-                    animatedTint.copy(alpha = if (isLight) 0.03f else 0.04f),
-                    Color.Transparent
-                ),
-                center = midBloomCenter,
-                radius = midRadius
-            )
-            val bottomBloomCenter = Offset(size.width * 0.45f, size.height * 0.92f)
-            val bottomRadius = (size.width * 0.78f).coerceAtLeast(1f)
-            val bottomBrush = Brush.radialGradient(
-                colors = listOf(
-                    animatedTint.copy(alpha = if (isLight) 0.085f else 0.125f),
-                    Color.Transparent
-                ),
-                center = bottomBloomCenter,
-                radius = bottomRadius
-            )
-            onDrawBehind {
-                drawRect(background)
-                drawCircle(brush = topBrush, radius = topRadius, center = topBloomCenter)
-                drawCircle(brush = midBrush, radius = midRadius, center = midBloomCenter)
-                drawCircle(brush = bottomBrush, radius = bottomRadius, center = bottomBloomCenter)
+            when (themeStyle) {
+                AppThemeStyle.LUMEN -> {
+                    val p1Center = Offset(size.width * 0.96f, size.height * 0.10f)
+                    val p1R = (size.width * 0.98f).coerceAtLeast(1f)
+                    val p1 = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFF7A4D).copy(alpha = 0.34f),
+                            animatedTint.copy(alpha = 0.12f),
+                            Color.Transparent
+                        ),
+                        center = p1Center,
+                        radius = p1R
+                    )
+                    val p2Center = Offset(-size.width * 0.06f, size.height * 0.42f)
+                    val p2R = (size.width * 0.95f).coerceAtLeast(1f)
+                    val p2 = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFE64E86).copy(alpha = 0.16f),
+                            Color.Transparent
+                        ),
+                        center = p2Center,
+                        radius = p2R
+                    )
+                    val p3Center = Offset(size.width * 0.96f, size.height * 0.80f)
+                    val p3R = (size.width * 1.05f).coerceAtLeast(1f)
+                    val p3 = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFC496).copy(alpha = 0.36f),
+                            Color.Transparent
+                        ),
+                        center = p3Center,
+                        radius = p3R
+                    )
+                    onDrawBehind {
+                        drawRect(background)
+                        drawCircle(brush = p1, radius = p1R, center = p1Center)
+                        drawCircle(brush = p2, radius = p2R, center = p2Center)
+                        drawCircle(brush = p3, radius = p3R, center = p3Center)
+                    }
+                }
+                AppThemeStyle.NOCTURNE -> {
+                    val p1Center = Offset(size.width * 0.50f, size.height * 0.19f)
+                    val p1R = (size.width * 0.78f).coerceAtLeast(1f)
+                    val p1 = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFF7054).copy(alpha = 0.30f),
+                            animatedTint.copy(alpha = 0.12f),
+                            Color.Transparent
+                        ),
+                        center = p1Center,
+                        radius = p1R
+                    )
+                    val p2Center = Offset(size.width * 0.56f, size.height * 0.54f)
+                    val p2R = (size.width * 0.98f).coerceAtLeast(1f)
+                    val p2 = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFF04C8E).copy(alpha = 0.10f),
+                            Color.Transparent
+                        ),
+                        center = p2Center,
+                        radius = p2R
+                    )
+                    val p3Center = Offset(size.width * 0.04f, size.height * 0.96f)
+                    val p3R = (size.width * 0.82f).coerceAtLeast(1f)
+                    val p3 = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF6E46D2).copy(alpha = 0.13f),
+                            Color.Transparent
+                        ),
+                        center = p3Center,
+                        radius = p3R
+                    )
+                    onDrawBehind {
+                        drawRect(background)
+                        drawCircle(brush = p1, radius = p1R, center = p1Center)
+                        drawCircle(brush = p2, radius = p2R, center = p2Center)
+                        drawCircle(brush = p3, radius = p3R, center = p3Center)
+                    }
+                }
+                AppThemeStyle.PAPER -> {
+                    val warmWash = Brush.verticalGradient(
+                        0f to Color(0xFFF7F1E5),
+                        0.55f to background,
+                        1f to Color(0xFFECE2D0)
+                    )
+                    val grainCount = 160
+                    val gx = FloatArray(grainCount)
+                    val gy = FloatArray(grainCount)
+                    val gr = FloatArray(grainCount)
+                    var seed = 0x51A7E29
+                    for (i in 0 until grainCount) {
+                        seed = seed * 1664525 + 1013904223
+                        val rx = ((seed ushr 16) and 0xFFFF) / 65535f
+                        seed = seed * 1664525 + 1013904223
+                        val ry = ((seed ushr 16) and 0xFFFF) / 65535f
+                        gx[i] = rx * size.width
+                        gy[i] = ry * size.height
+                        gr[i] = 0.7f + (i % 3) * 0.35f
+                    }
+                    val grainColor = Color(0xFF4A3525).copy(alpha = 0.035f)
+                    onDrawBehind {
+                        drawRect(brush = warmWash)
+                        for (i in 0 until grainCount) {
+                            drawCircle(grainColor, radius = gr[i], center = Offset(gx[i], gy[i]))
+                        }
+                    }
+                }
+                AppThemeStyle.CLASSIC -> {
+                    val topBloomCenter = Offset(size.width * 0.28f, size.height * 0.14f)
+                    val topRadius = (size.width * 0.92f).coerceAtLeast(1f)
+                    val topBrush = Brush.radialGradient(
+                        colors = listOf(
+                            animatedTint.copy(alpha = if (isLight) 0.12f else 0.17f),
+                            animatedTint.copy(alpha = if (isLight) 0.04f else 0.055f),
+                            Color.Transparent
+                        ),
+                        center = topBloomCenter,
+                        radius = topRadius
+                    )
+                    val midBloomCenter = Offset(size.width * 0.86f, size.height * 0.50f)
+                    val midRadius = (size.width * 0.80f).coerceAtLeast(1f)
+                    val midBrush = Brush.radialGradient(
+                        colors = listOf(
+                            harmonicTint.copy(alpha = if (isLight) 0.08f else 0.10f),
+                            animatedTint.copy(alpha = if (isLight) 0.03f else 0.04f),
+                            Color.Transparent
+                        ),
+                        center = midBloomCenter,
+                        radius = midRadius
+                    )
+                    val bottomBloomCenter = Offset(size.width * 0.45f, size.height * 0.92f)
+                    val bottomRadius = (size.width * 0.78f).coerceAtLeast(1f)
+                    val bottomBrush = Brush.radialGradient(
+                        colors = listOf(
+                            animatedTint.copy(alpha = if (isLight) 0.085f else 0.125f),
+                            Color.Transparent
+                        ),
+                        center = bottomBloomCenter,
+                        radius = bottomRadius
+                    )
+                    onDrawBehind {
+                        drawRect(background)
+                        drawCircle(brush = topBrush, radius = topRadius, center = topBloomCenter)
+                        drawCircle(brush = midBrush, radius = midRadius, center = midBloomCenter)
+                        drawCircle(brush = bottomBrush, radius = bottomRadius, center = bottomBloomCenter)
+                    }
+                }
             }
         }
     )
@@ -184,9 +295,15 @@ fun MatteCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalEarStatsColors.current
+    val themeStyle = LocalEarStatsThemeStyle.current
     val recordSource = LocalRecordTapSource.current
-    val isLight = colors == EarStatsLightColors
-    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val isLight = colors.isLight
+    val effectiveRadius = when (themeStyle) {
+        AppThemeStyle.PAPER -> cornerRadius.coerceAtMost(12.dp)
+        AppThemeStyle.LUMEN -> cornerRadius.coerceAtLeast(24.dp)
+        else -> cornerRadius
+    }
+    val shape = remember(effectiveRadius) { RoundedCornerShape(effectiveRadius) }
 
     val interactionSource = if (onClick != null) remember { MutableInteractionSource() } else null
     val isPressed = if (interactionSource != null) interactionSource.collectIsPressedAsState().value else false
@@ -220,52 +337,98 @@ fun MatteCard(
         Modifier.onGloballyPositioned { coords -> boundsInRoot = coords.boundsInRoot() }
     } else Modifier
 
-    val innerRimBrush = remember(isLight, ambientGlow) {
-        if (ambientGlow != null) {
-            Brush.linearGradient(
+    val innerRimBrush = remember(themeStyle, isLight, ambientGlow) {
+        when (themeStyle) {
+            AppThemeStyle.PAPER -> Brush.verticalGradient(
                 colors = listOf(
-                    if (isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.30f),
-                    if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f),
-                    ambientGlow.copy(alpha = if (isLight) 0.36f else 0.52f)
+                    Color(0xFF2A1D16).copy(alpha = 0.15f),
+                    Color(0xFF2A1D16).copy(alpha = 0.11f)
                 )
             )
-        } else {
-            Brush.linearGradient(
+            AppThemeStyle.LUMEN -> Brush.linearGradient(
                 colors = listOf(
-                    if (isLight) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.25f),
-                    if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.055f),
-                    if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f)
+                    Color.White.copy(alpha = 0.95f),
+                    Color(0xFFFF7A4D).copy(alpha = if (ambientGlow != null) 0.28f else 0.14f),
+                    (ambientGlow ?: Color(0xFFDE3F84)).copy(alpha = 0.22f)
                 )
             )
+            AppThemeStyle.NOCTURNE -> Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFFFF5F0).copy(alpha = 0.16f),
+                    Color(0xFFFFF5F0).copy(alpha = 0.05f),
+                    (ambientGlow ?: Color(0xFFFF8A5C)).copy(alpha = 0.24f)
+                )
+            )
+            AppThemeStyle.CLASSIC -> if (ambientGlow != null) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        if (isLight) Color.White.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.30f),
+                        if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.07f),
+                        ambientGlow.copy(alpha = if (isLight) 0.36f else 0.52f)
+                    )
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = listOf(
+                        if (isLight) Color.White.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.25f),
+                        if (isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.055f),
+                        if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f)
+                    )
+                )
+            }
         }
     }
 
-    val glassTint = if (isLight) {
-        Color(0xFFFFFFFF).copy(alpha = 0.78f)
-    } else {
-        Color(0xFF191A22).copy(alpha = 0.66f)
+    val glassTint = when (themeStyle) {
+        AppThemeStyle.PAPER -> Color(0xFFFBF6EC)
+        AppThemeStyle.LUMEN -> Color(0xFFFFFCFA).copy(alpha = 0.76f)
+        AppThemeStyle.NOCTURNE -> Color(0xFF171014).copy(alpha = 0.72f)
+        AppThemeStyle.CLASSIC -> if (isLight) Color(0xFFFFFFFF).copy(alpha = 0.78f) else Color(0xFF191A22).copy(alpha = 0.66f)
     }
 
-    // High-FPS single-pass optical glass surface (zero per-frame AGSL blur+lens re-execution on
-    // scrolling cards over AmbientObsidianBackdrop; preserves identical frosted tint, top sheen,
-    // specular rim, corner nebula bloom & soft ambient elevation shadow at locked 120fps).
+    val cardElevation = when (themeStyle) {
+        AppThemeStyle.PAPER -> 2.dp
+        AppThemeStyle.LUMEN -> 10.dp
+        AppThemeStyle.NOCTURNE -> 12.dp
+        AppThemeStyle.CLASSIC -> if (isLight) 8.dp else 12.dp
+    }
+    val cardShadowColor = when (themeStyle) {
+        AppThemeStyle.PAPER -> Color(0xFF2A1D16).copy(alpha = 0.10f)
+        AppThemeStyle.LUMEN -> Color(0xFFBE4654).copy(alpha = 0.14f)
+        AppThemeStyle.NOCTURNE -> Color.Black.copy(alpha = 0.45f)
+        AppThemeStyle.CLASSIC -> Color.Black.copy(alpha = if (isLight) 0.09f else 0.38f)
+    }
+
     val surfaceModifier = Modifier
         .shadow(
-            elevation = if (isLight) 8.dp else 12.dp,
+            elevation = cardElevation,
             shape = shape,
-            ambientColor = Color.Black.copy(alpha = if (isLight) 0.08f else 0.36f),
-            spotColor = Color.Black.copy(alpha = if (isLight) 0.10f else 0.42f)
+            ambientColor = cardShadowColor,
+            spotColor = cardShadowColor
         )
         .clip(shape)
         .drawWithCache {
-            val sheenBrush = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = if (isLight) 0.30f else 0.085f),
-                0.32f to Color.Transparent,
-                1f to Color.Black.copy(alpha = if (isLight) 0.02f else 0.11f)
-            )
+            val sheenBrush = when (themeStyle) {
+                AppThemeStyle.PAPER -> null
+                AppThemeStyle.LUMEN -> Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.42f),
+                    0.38f to Color.Transparent,
+                    1f to Color(0xFFFF7A4D).copy(alpha = 0.045f)
+                )
+                AppThemeStyle.NOCTURNE -> Brush.verticalGradient(
+                    0f to Color(0xFFFFF5F0).copy(alpha = 0.065f),
+                    0.35f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.14f)
+                )
+                AppThemeStyle.CLASSIC -> Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = if (isLight) 0.30f else 0.085f),
+                    0.32f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = if (isLight) 0.02f else 0.11f)
+                )
+            }
             val glowRadius = (size.width * 0.88f).coerceAtLeast(1f)
             val glowCenter = Offset(size.width * 0.74f, size.height * 1.06f)
-            val glowBrush = ambientGlow?.let { glow ->
+            val glowBrush = if (themeStyle == AppThemeStyle.PAPER) null else ambientGlow?.let { glow ->
                 Brush.radialGradient(
                     colors = listOf(
                         glow.copy(alpha = if (isLight) 0.19f else 0.32f),
@@ -278,13 +441,16 @@ fun MatteCard(
             }
             onDrawBehind {
                 drawRect(glassTint)
-                drawRect(brush = sheenBrush)
+                if (sheenBrush != null) drawRect(brush = sheenBrush)
                 if (glowBrush != null) {
                     drawCircle(brush = glowBrush, radius = glowRadius, center = glowCenter)
                 }
                 val glowAlpha = pressGlowState?.value ?: 0f
                 if (glowAlpha > 0.005f) {
-                    drawRect(Color.White.copy(alpha = (if (isLight) 0.12f else 0.065f) * glowAlpha))
+                    drawRect(
+                        if (themeStyle == AppThemeStyle.PAPER) Color(0xFF2A1D16).copy(alpha = 0.05f * glowAlpha)
+                        else Color.White.copy(alpha = (if (isLight) 0.12f else 0.065f) * glowAlpha)
+                    )
                 }
             }
         }
@@ -329,7 +495,7 @@ fun InnerWellCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val fillColor = if (isLight) Color(0xFF0E1018).copy(alpha = 0.042f) else Color(0xFF090A0E).copy(alpha = 0.56f)
     val rimBrush = remember(isLight) {
@@ -398,7 +564,7 @@ fun ObsidianSegmentedControl(
     if (options.isEmpty()) return
     val colors = LocalEarStatsColors.current
     val backdrop = LocalGlassBackdrop.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val count = options.size
     val clamped = selectedIndex.coerceIn(0, count - 1)
     val latestOnSelect by rememberUpdatedState(onSelect)
@@ -684,7 +850,7 @@ private fun LiquidGlassDraggableContainer(
     content: @Composable () -> Unit
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val backdrop = LocalGlassBackdrop.current
     val recordTapSource = LocalRecordTapSource.current
     val scope = rememberCoroutineScope()
@@ -894,7 +1060,7 @@ fun LiquidGlassMiniIconButton(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val backdrop = LocalGlassBackdrop.current
     val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
@@ -982,7 +1148,7 @@ fun LiquidGlassChip(
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val backdrop = LocalGlassBackdrop.current
     val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
@@ -1074,7 +1240,7 @@ fun LiquidGlassBadge(
     accentColor: Color? = null
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val fill = when {
         accentColor != null -> accentColor.copy(alpha = if (isLight) 0.13f else 0.20f)
         isLight -> Color.White.copy(alpha = 0.72f)
@@ -1114,7 +1280,7 @@ fun LiquidGlassPillButton(
     onBoundsMeasured: ((Rect) -> Unit)? = null
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     if (accent) {
         // High-contrast Solid CTA pill adhering to Solid CTA Rule + bilalgursen elastic press & specular sheen
         val scope = rememberCoroutineScope()

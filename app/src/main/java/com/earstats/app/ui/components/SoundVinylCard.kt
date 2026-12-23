@@ -38,7 +38,6 @@ import com.earstats.app.data.HeadphoneDevice
 import com.earstats.app.data.MoodSummary
 import com.earstats.app.data.TodaySummary
 import com.earstats.app.features.*
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -92,7 +91,7 @@ fun SoundVinylCard(
         )
     }
     val accent = model.primaryDevice?.let {
-        DeviceAccentPalette.resolve(it.deviceId, it.accentColorHex, colors == EarStatsLightColors)
+        DeviceAccentPalette.resolve(it.deviceId, it.accentColorHex, colors.isLight)
     } ?: colors.musicAccent
     var preview by remember { mutableStateOf<VinylRecordModel?>(null) }
     MatteCard(modifier.fillMaxWidth(), ambientGlow = accent, contentPadding = 18.dp) {

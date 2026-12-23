@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -68,7 +67,7 @@ fun LiquidToggle(
     enabled: Boolean = true
 ) {
     val colors = LocalEarStatsColors.current
-    val isLightTheme = colors == EarStatsLightColors
+    val isLightTheme = colors.isLight
     val accentColor =
         if (isLightTheme) Color(0xFF34C759)
         else Color(0xFF30D158)
@@ -267,7 +266,7 @@ fun LiquidSlider(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalEarStatsColors.current
-    val isLightTheme = colors == EarStatsLightColors
+    val isLightTheme = colors.isLight
     val accentColor = colors.musicAccent
     val trackColor =
         if (isLightTheme) Color(0xFF787878).copy(0.22f)

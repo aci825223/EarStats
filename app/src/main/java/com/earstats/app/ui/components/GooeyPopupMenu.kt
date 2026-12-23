@@ -90,7 +90,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
@@ -581,7 +580,7 @@ private fun DropletGlass(
 ) {
     val density = LocalDensity.current
     val colors = LocalEarStatsColors.current
-    val light = colors == EarStatsLightColors
+    val light = colors.isLight
     val shader = backdrop != null && isRuntimeShaderSupported()
     val singleDrop = closing && frame.merged && frame.droplet != null
     val body = if (singleDrop) requireNotNull(frame.droplet) else frame.platter

@@ -117,7 +117,6 @@ import com.earstats.app.ui.components.PolarHourClockChart
 import com.earstats.app.ui.components.WeekdayBubbleTrack
 import com.earstats.app.ui.components.displayLabel
 import com.earstats.app.ui.components.formatCompactDuration
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -170,7 +169,7 @@ fun DeviceDetailScreen(
     animationSpeed: Float = 0.75f
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val context = LocalContext.current
     val d = stats?.device
     val accentColor = remember(d?.deviceId, d?.accentColorHex, isLight) {
@@ -802,7 +801,7 @@ private fun CompactMetricToggle(
     onSelect: (MetricMode) -> Unit
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val backdrop = LocalGlassBackdrop.current
     val capsule = remember { Capsule() }
     val trackBg = if (isLight) Color.White.copy(alpha = 0.72f) else Color(0xFF181920).copy(alpha = 0.72f)
@@ -866,7 +865,7 @@ private fun DeviceHeroSummaryCard(
     onEditClick: () -> Unit
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val backdrop = LocalGlassBackdrop.current
     val shape = remember { RoundedCornerShape(26.dp) }
     val baseBg = if (isLight) Color.White.copy(alpha = 0.80f) else Color(0xFF17181F).copy(alpha = 0.68f)
@@ -1047,7 +1046,7 @@ private fun ShareProgressRow(label: String, percent: Int, accentColor: Color) {
 @Composable
 private fun HearingHealthCard(stats: DevicePeriodDetailStats) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val hasVolume = stats.validVolumeMs > 0L
     val safePct = stats.safeVolumePercent.coerceIn(0f, 100f)
     val (statusLabel, statusColor) = when {
@@ -1121,7 +1120,7 @@ private fun DeviceProfileEditOverlay(
     ) -> Unit
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 

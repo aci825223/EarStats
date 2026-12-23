@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.sp
 import com.earstats.app.data.DevicePeriodDetailStats
 import com.earstats.app.features.HeadphonePassportBuilder
 import com.earstats.app.features.PassportStamp
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 
 /**
@@ -148,7 +147,7 @@ private fun PassportMetaCell(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val shape = remember { RoundedCornerShape(14.dp) }
     Column(
         modifier = modifier
@@ -189,7 +188,7 @@ private fun PassportStampSeal(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalEarStatsColors.current
-    val isLight = colors == EarStatsLightColors
+    val isLight = colors.isLight
     val glowColor = if (isLight) accentColor.copy(alpha = 0.16f) else accentColor.copy(alpha = 0.30f)
     val fillBrush = if (stamp.unlocked) {
         Brush.verticalGradient(

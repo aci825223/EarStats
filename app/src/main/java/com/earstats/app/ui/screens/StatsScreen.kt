@@ -31,8 +31,9 @@ import androidx.compose.ui.unit.*
 import com.earstats.app.data.*
 import com.earstats.app.ui.MainUiState
 import com.earstats.app.ui.components.*
-import com.earstats.app.ui.theme.EarStatsLightColors
+import com.earstats.app.ui.theme.EarStatsFonts
 import com.earstats.app.ui.theme.LocalEarStatsColors
+import com.earstats.app.ui.theme.LocalEarStatsThemeStyle
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
@@ -189,7 +190,7 @@ fun StatsScreen(
                 val device = r.mostUsedDevice
                 val deviceAccent = remember(device, c) {
                     device?.let {
-                        DeviceAccentPalette.resolve(it.deviceId, it.accentColorHex, c == EarStatsLightColors)
+                        DeviceAccentPalette.resolve(it.deviceId, it.accentColorHex, c.isLight)
                     }
                 }
                 val onDeviceClick = remember(device, onOpenDevice) {
@@ -246,8 +247,26 @@ fun StatsScreen(
             }
             item(key = "stats_total_card", contentType = "total_card") {
                 MatteCard(Modifier.fillMaxWidth()) {
+                    val themeStyle = LocalEarStatsThemeStyle.current
+                    val numFont = when (themeStyle) {
+                        AppThemeStyle.LUMEN, AppThemeStyle.NOCTURNE -> EarStatsFonts.OutfitDisplay
+                        AppThemeStyle.PAPER -> EarStatsFonts.NotoSerif
+                        AppThemeStyle.CLASSIC -> null
+                    }
+                    val numWeight = if (themeStyle == AppThemeStyle.CLASSIC) FontWeight.Bold else FontWeight.Light
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Schedule, null, tint = accent); Heading("累计${metric}时长") }
-                    Gap(); DurationText(s.totalDurationMs, 42.sp, 17.sp); Note("本周期${metric}时长")
+                    Gap()
+                    RollingDurationText(
+                        durationMs = s.totalDurationMs,
+                        numberSize = 42.sp,
+                        unitSize = 17.sp,
+                        color = c.textPrimary,
+                        mutedUnitColor = c.textSecondary,
+                        numberFontFamily = numFont,
+                        numberWeight = numWeight,
+                        unitWeight = FontWeight.Medium
+                    )
+                    Note("本周期${metric}时长")
                     s.deltaVsPreviousMs?.let { delta -> Gap(); Badge("较上期 ${if (delta >= 0) "+" else "−"}${shortDuration(abs(delta))}") }
                     Gap(); InnerWellCard(Modifier.fillMaxWidth()) { MonthlyBarChart(s.barPoints, accent) }; Gap(); Note("轻点柱形查看明细 · 无记录不等于未佩戴")
                 }
@@ -323,7 +342,7 @@ private fun percent(value: Float) = String.format(Locale.ROOT, "%.1f%%", value)
 
 @Composable private fun DeviceRanking(ranks: List<DeviceUsageRank>, open: (String) -> Unit) {
     val recordSource = LocalRecordTapSource.current
-    val isLight = LocalEarStatsColors.current == EarStatsLightColors
+    val isLight = LocalEarStatsColors.current.isLight
     val resolvedRanks = remember(ranks, isLight) {
         ranks.map { rank ->
             rank to DeviceAccentPalette.resolve(rank.device.deviceId, rank.device.accentColorHex, isLight)

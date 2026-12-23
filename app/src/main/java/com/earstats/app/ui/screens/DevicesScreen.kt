@@ -73,6 +73,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
@@ -86,6 +87,7 @@ import com.earstats.app.data.DeviceType
 import com.earstats.app.data.MetricMode
 import com.earstats.app.ui.MainUiState
 import com.earstats.app.ui.components.AccentProgressBar
+import com.earstats.app.ui.components.AcousticParticleNebula
 import com.earstats.app.ui.components.CircularIconButton
 import com.earstats.app.ui.components.DeviceAccentPalette
 import com.earstats.app.ui.components.DeviceVisual
@@ -100,9 +102,9 @@ import com.earstats.app.ui.components.LiquidGlassPillButton
 import com.earstats.app.ui.components.LocalGlassBackdrop
 import com.earstats.app.ui.components.LocalRecordTapSource
 import com.earstats.app.ui.components.MatteCard
+import com.earstats.app.ui.components.NebulaMode
 import com.earstats.app.ui.components.RadialDotMatrixRing
 import com.earstats.app.ui.components.TapSourceBounds
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -163,7 +165,7 @@ fun DevicesScreen(
     modifier: Modifier = Modifier
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val mode = uiState.devicesMetricMode
     val isWear = mode == MetricMode.WEAR
 
@@ -209,9 +211,19 @@ fun DevicesScreen(
     BackHandler(enabled = showCompareSheet) { showCompareSheet = false }
 
     val activeItem = items.getOrNull(pagerState.currentPage.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
-    val activeAccent = activeItem?.let {
-        DeviceAccentPalette.resolve(it.device.deviceId, it.device.accentColorHex, isLight)
-    } ?: c.musicAccent
+    val continuousPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
+    val deviceAccents = remember(items, isLight) {
+        items.map { DeviceAccentPalette.resolve(it.device.deviceId, it.device.accentColorHex, isLight) }
+    }
+    val activeAccent = if (deviceAccents.isEmpty()) {
+        c.musicAccent
+    } else {
+        val clamped = continuousPage.coerceIn(0f, (deviceAccents.size - 1).toFloat())
+        val lo = clamped.toInt().coerceIn(0, deviceAccents.lastIndex)
+        val hi = (lo + 1).coerceIn(0, deviceAccents.lastIndex)
+        val frac = (clamped - lo).coerceIn(0f, 1f)
+        lerpColor(deviceAccents[lo], deviceAccents[hi], frac)
+    }
 
     LaunchedEffect(activeAccent) {
         onActiveAccentChanged(activeAccent)
@@ -427,18 +439,26 @@ fun DevicesScreen(
                     }
                 }
             } else if (!listMode) {
-                // Hero Stage 1: Expansive 6-ring 276-dot Live-Finger-Synced Radial Dot Matrix Ring
+                // Hero Stage 1: Acoustic Stardust 3D Nebula + Expansive 6-ring 276-dot Live-Finger-Synced Radial Dot Matrix Ring
                 item(key = "constellation_ring") {
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 4.dp),
+                            .padding(top = 2.dp, bottom = 2.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        AcousticParticleNebula(
+                            accentColor = activeAccent,
+                            swipeProgress = continuousPage,
+                            mode = NebulaMode.ORBITAL_HALO,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(324.dp)
+                        )
                         RadialDotMatrixRing(
                             slices = slices,
                             selectedIndex = pagerState.currentPage,
-                            continuousPage = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                            continuousPage = continuousPage,
                             totalDurationMs = totalMs,
                             centerSubtitle = if (isWear) "全部耳机使用时长" else "全部耳机听歌时长",
                             panoramaMode = panoramaMode,
@@ -720,7 +740,7 @@ private fun AuroraHardwareCarouselCard(
     modifier: Modifier = Modifier
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val backdrop = LocalGlassBackdrop.current
     val recordSource = LocalRecordTapSource.current
     var boundsInRoot by remember { mutableStateOf<Rect?>(null) }
@@ -912,7 +932,7 @@ private fun TelemetryChip(
     modifier: Modifier = Modifier
 ) {
     val c = LocalEarStatsColors.current
-    val isLight = c == EarStatsLightColors
+    val isLight = c.isLight
     val shape = RoundedCornerShape(14.dp)
     Column(
         modifier = modifier

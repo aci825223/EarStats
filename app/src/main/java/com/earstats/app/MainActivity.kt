@@ -85,7 +85,6 @@ import com.earstats.app.ui.screens.OnboardingScreen
 import com.earstats.app.ui.screens.SettingsSheet
 import com.earstats.app.ui.screens.StatsScreen
 import com.earstats.app.ui.screens.TodayScreen
-import com.earstats.app.ui.theme.EarStatsLightColors
 import com.earstats.app.ui.theme.EarStatsTheme
 import com.earstats.app.ui.theme.LocalEarStatsColors
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -119,9 +118,9 @@ class MainActivity : ComponentActivity() {
         handleLaunchIntent(intent)
         setContent {
             val uiState by vm.uiState.collectAsStateWithLifecycle()
-            EarStatsTheme(uiState.settings.themeMode) {
+            EarStatsTheme(uiState.settings.themeMode, uiState.settings.appThemeStyle) {
                 val colors = LocalEarStatsColors.current
-                val isLight = colors == EarStatsLightColors
+                val isLight = colors.isLight
                 val animSpeed = uiState.settings.animationSpeed.coerceIn(0.4f, 1.5f)
                 SideEffect {
                     WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -292,24 +291,24 @@ class MainActivity : ComponentActivity() {
                                                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal
                                             )
                                         )
-                                    val tabStiffness = 220f * animSpeed * animSpeed
+                                    val tabStiffness = 240f * animSpeed * animSpeed
                                     AnimatedContent(
                                         targetState = uiState.selectedTab,
                                         transitionSpec = {
                                             val dir = if (targetState >= initialState) 1 else -1
                                             val slideSpec = spring<IntOffset>(
-                                                dampingRatio = 0.88f,
+                                                dampingRatio = 0.86f,
                                                 stiffness = tabStiffness
                                             )
                                             val floatSpec = spring<Float>(
                                                 dampingRatio = 0.90f,
-                                                stiffness = tabStiffness
+                                                stiffness = tabStiffness * 0.95f
                                             )
-                                            (slideInHorizontally(slideSpec) { w -> (w * 0.22f * dir).toInt() } +
-                                                scaleIn(floatSpec, initialScale = 0.96f) +
+                                            (slideInHorizontally(slideSpec) { w -> (w * 0.14f * dir).toInt() } +
+                                                scaleIn(floatSpec, initialScale = 0.955f) +
                                                 fadeIn(floatSpec)) togetherWith
-                                                (slideOutHorizontally(slideSpec) { w -> (-w * 0.16f * dir).toInt() } +
-                                                    scaleOut(floatSpec, targetScale = 0.96f) +
+                                                (slideOutHorizontally(slideSpec) { w -> (-w * 0.10f * dir).toInt() } +
+                                                    scaleOut(floatSpec, targetScale = 0.965f) +
                                                     fadeOut(floatSpec))
                                         },
                                         label = "earstats_tab_transition"
