@@ -14,6 +14,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -104,8 +106,11 @@ import com.earstats.app.ui.components.LocalRecordTapSource
 import com.earstats.app.ui.components.MatteCard
 import com.earstats.app.ui.components.NebulaMode
 import com.earstats.app.ui.components.RadialDotMatrixRing
+import com.earstats.app.ui.components.RollingDurationText
 import com.earstats.app.ui.components.TapSourceBounds
+import com.earstats.app.ui.theme.EarStatsFonts
 import com.earstats.app.ui.theme.LocalEarStatsColors
+import com.earstats.app.ui.theme.LocalEarStatsThemeStyle
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -180,6 +185,7 @@ fun DevicesScreen(
     }
 
     var panoramaMode by rememberSaveable { mutableStateOf(false) }
+    var nebulaHeroMode by rememberSaveable { mutableStateOf(true) }
     var listMode by rememberSaveable { mutableStateOf(false) }
     var showCompareSheet by rememberSaveable { mutableStateOf(false) }
     var focusedDeviceId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -373,8 +379,16 @@ fun DevicesScreen(
                                         }
                                         add(
                                             GooeyMenuItem(
+                                                id = "toggle_hero_visual",
+                                                label = if (nebulaHeroMode) "切换为点阵星环" else "切换为星尘云",
+                                                icon = Icons.Rounded.AutoAwesome,
+                                                onClick = { nebulaHeroMode = !nebulaHeroMode }
+                                            )
+                                        )
+                                        add(
+                                            GooeyMenuItem(
                                                 id = "toggle_view_mode",
-                                                label = if (listMode) "切换为星环轮播" else "切换为列表视图",
+                                                label = if (listMode) "切换为轮播画廊" else "切换为列表视图",
                                                 icon = if (listMode) Icons.Rounded.ViewCarousel else Icons.Rounded.GridView,
                                                 onClick = { listMode = !listMode }
                                             )
@@ -439,35 +453,83 @@ fun DevicesScreen(
                     }
                 }
             } else if (!listMode) {
-                // Hero Stage 1: Acoustic Stardust 3D Nebula + Expansive 6-ring 276-dot Live-Finger-Synced Radial Dot Matrix Ring
+                // Hero Stage 1: Clean single hero (NEVER stack two visualizers on top of each other!)
+                // Default: Pure airy 3D micro-starlight cloud + rolling total duration; tap center or menu to switch cleanly to Precision 276-Dot Ring!
                 item(key = "constellation_ring") {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp, bottom = 2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AcousticParticleNebula(
-                            accentColor = activeAccent,
-                            swipeProgress = continuousPage,
-                            mode = NebulaMode.ORBITAL_HALO,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(324.dp)
-                        )
-                        RadialDotMatrixRing(
-                            slices = slices,
-                            selectedIndex = pagerState.currentPage,
-                            continuousPage = continuousPage,
-                            totalDurationMs = totalMs,
-                            centerSubtitle = if (isWear) "全部耳机使用时长" else "全部耳机听歌时长",
-                            panoramaMode = panoramaMode,
-                            onSelectIndex = { target ->
-                                scope.launch { pagerState.animateScrollToPage(target) }
-                            },
-                            onTogglePanorama = { panoramaMode = !panoramaMode },
-                            ringSize = 304.dp
-                        )
+                    val themeStyle = LocalEarStatsThemeStyle.current
+                    val numFont = when (themeStyle) {
+                        com.earstats.app.data.AppThemeStyle.LUMEN,
+                        com.earstats.app.data.AppThemeStyle.NOCTURNE -> EarStatsFonts.OutfitDisplay
+                        com.earstats.app.data.AppThemeStyle.PAPER -> EarStatsFonts.NotoSerif
+                        com.earstats.app.data.AppThemeStyle.CLASSIC -> null
+                    }
+                    AnimatedContent(
+                        targetState = nebulaHeroMode,
+                        transitionSpec = {
+                            (fadeIn(tween(340)) + scaleIn(tween(340), initialScale = 0.94f)) togetherWith
+                                (fadeOut(tween(240)) + scaleOut(tween(240), targetScale = 0.94f))
+                        },
+                        label = "devices_hero_switch"
+                    ) { showNebula ->
+                        if (showNebula) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(292.dp)
+                                    .clickable(interactionSource = null, indication = null) {
+                                        nebulaHeroMode = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AcousticParticleNebula(
+                                    accentColor = activeAccent,
+                                    swipeProgress = continuousPage,
+                                    mode = NebulaMode.ORBITAL_HALO,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    RollingDurationText(
+                                        durationMs = totalMs,
+                                        numberSize = 40.sp,
+                                        unitSize = 15.sp,
+                                        color = c.textPrimary,
+                                        mutedUnitColor = c.textSecondary,
+                                        numberFontFamily = numFont,
+                                        numberWeight = if (numFont != null) FontWeight.Light else FontWeight.Bold,
+                                        unitWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = if (isWear) "全部耳机使用时长" else "全部耳机听歌时长",
+                                        color = c.textSecondary,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, bottom = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RadialDotMatrixRing(
+                                    slices = slices,
+                                    selectedIndex = pagerState.currentPage,
+                                    continuousPage = continuousPage,
+                                    totalDurationMs = totalMs,
+                                    centerSubtitle = if (isWear) "全部耳机使用时长" else "全部耳机听歌时长",
+                                    panoramaMode = panoramaMode,
+                                    onSelectIndex = { target ->
+                                        scope.launch { pagerState.animateScrollToPage(target) }
+                                    },
+                                    onTogglePanorama = { panoramaMode = !panoramaMode },
+                                    ringSize = 300.dp
+                                )
+                            }
+                        }
                     }
                 }
 
