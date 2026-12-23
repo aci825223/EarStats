@@ -16,12 +16,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -231,7 +234,7 @@ private fun buildHaloField(): HaloField {
                 angle[i] = (f + rnd.nextFloat() * 0.40f / HALO_BOKEH) * NEBULA_TAU
                 radial[i] = 0.86f + rnd.nextFloat() * 0.34f
                 baseDepth[i] = 0.42f + rnd.nextFloat() * 0.50f
-                size[i] = 0.046f + rnd.nextFloat() * 0.038f
+                size[i] = 0.022f + rnd.nextFloat() * 0.020f
                 drift[i] = 0.050f * (0.80f + rnd.nextFloat() * 0.45f)
                 twinkleSpeed[i] = 0.35f + rnd.nextFloat() * 0.70f
                 phase[i] = rnd.nextFloat() * NEBULA_TAU
@@ -376,12 +379,19 @@ private fun DrawScope.drawOrbitalHalo(
     // 1 · Bottom diffuse nebula pools (accent-tinted, drifting slowly against each other).
     drawNebulaMistPools(t, cx, h, rx, primary, palette, alphaScale)
 
-    // 2 · Soft moonlit heart glow floating behind the ring.
+    // 2 · Soft moonlit heart glow floating behind the ring (true feathered radial gradient, zero banding).
     if (flavor != NebulaFlavor.PAPER) {
         val heart = Offset(cx, cy + rx * 0.02f)
-        drawCircle(primary, radius = rx * 0.62f, center = heart, alpha = 0.045f * alphaScale)
-        drawCircle(primary, radius = rx * 0.40f, center = heart, alpha = 0.050f * alphaScale)
-        drawCircle(core, radius = rx * 0.20f, center = heart, alpha = 0.055f * alphaScale * (0.80f + 0.20f * breath))
+        val heartR = (rx * 0.82f).coerceAtLeast(1f)
+        val heartBrush = Brush.radialGradient(
+            0f to core.copy(alpha = (if (flavor == NebulaFlavor.LIGHT) 0.09f else 0.11f) * alphaScale * (0.85f + 0.15f * breath)),
+            0.35f to primary.copy(alpha = (if (flavor == NebulaFlavor.LIGHT) 0.08f else 0.13f) * alphaScale),
+            0.70f to primary.copy(alpha = (if (flavor == NebulaFlavor.LIGHT) 0.025f else 0.04f) * alphaScale),
+            1f to Color.Transparent,
+            center = heart,
+            radius = heartR
+        )
+        drawCircle(brush = heartBrush, radius = heartR, center = heart)
     }
 
     // 3 · Two ultra-fine orbit tracks (or archival ink astrolabe rings on Paper).
@@ -402,44 +412,38 @@ private fun DrawScope.drawNebulaMistPools(
     palette: NebulaPalette,
     alphaScale: Float
 ) {
-    val baseY = h * 0.90f
-    when (palette.flavor) {
-        NebulaFlavor.PAPER -> {
-            // Warm archival stain instead of glowing fog.
-            for (k in 0 until 3) {
-                val f = 1f - k * 0.26f
-                val ww = rx * 2.5f * f
-                val hh = rx * 0.56f * f
-                drawOval(
-                    color = palette.gold,
-                    topLeft = Offset(cx - ww * 0.5f + rx * 0.04f * k, baseY - hh * 0.45f),
-                    size = Size(ww, hh),
-                    alpha = (0.028f + 0.012f * k) * alphaScale
-                )
+    val baseY = h * 0.86f
+    fun drawSoftMist(centerX: Float, centerY: Float, radiusX: Float, radiusY: Float, color: Color, peakAlpha: Float) {
+        if (radiusX <= 1f || radiusY <= 1f || peakAlpha <= 0.001f) return
+        val mistBrush = Brush.radialGradient(
+            0f to color.copy(alpha = peakAlpha),
+            0.48f to color.copy(alpha = peakAlpha * 0.40f),
+            1f to Color.Transparent,
+            center = Offset.Zero,
+            radius = 1f
+        )
+        translate(centerX, centerY) {
+            scale(scaleX = radiusX, scaleY = radiusY, pivot = Offset.Zero) {
+                drawCircle(brush = mistBrush, radius = 1f, center = Offset.Zero)
             }
         }
+    }
+
+    when (palette.flavor) {
+        NebulaFlavor.PAPER -> {
+            drawSoftMist(cx, baseY, rx * 1.25f, rx * 0.34f, palette.gold, 0.075f * alphaScale)
+        }
         NebulaFlavor.LIGHT -> {
-            // Barely-there champagne & ice mist washes so porcelain canvases never turn muddy.
             val driftA = sin(t * 0.17f) * rx * 0.09f
-            drawOval(palette.warm, Offset(cx - rx * 1.30f + driftA, baseY - rx * 0.30f), Size(rx * 2.60f, rx * 0.60f), alpha = 0.060f * alphaScale)
-            drawOval(palette.warm, Offset(cx - rx * 0.90f + driftA, baseY - rx * 0.20f), Size(rx * 1.80f, rx * 0.40f), alpha = 0.055f * alphaScale)
-            drawOval(palette.cool, Offset(cx - rx * 0.20f - driftA, baseY - rx * 0.24f), Size(rx * 1.90f, rx * 0.46f), alpha = 0.050f * alphaScale)
-            drawOval(primary, Offset(cx - rx * 0.78f, baseY - rx * 0.19f), Size(rx * 1.56f, rx * 0.38f), alpha = 0.060f * alphaScale)
+            drawSoftMist(cx + driftA, baseY, rx * 1.35f, rx * 0.36f, primary, 0.11f * alphaScale)
+            drawSoftMist(cx - driftA * 0.8f, baseY + rx * 0.04f, rx * 1.10f, rx * 0.28f, palette.warm, 0.09f * alphaScale)
         }
         NebulaFlavor.DARK -> {
             val driftA = sin(t * 0.19f) * rx * 0.10f
             val driftB = cos(t * 0.16f + 1.3f) * rx * 0.08f
-            val driftC = sin(t * 0.21f + 2.5f) * rx * 0.07f
-            // Pool A · accent cloud under the ring.
-            drawOval(primary, Offset(cx - rx * 1.45f + driftA, baseY - rx * 0.34f), Size(rx * 2.90f, rx * 0.68f), alpha = 0.050f * alphaScale)
-            drawOval(primary, Offset(cx - rx * 1.05f + driftA, baseY - rx * 0.24f), Size(rx * 2.10f, rx * 0.48f), alpha = 0.060f * alphaScale)
-            drawOval(primary, Offset(cx - rx * 0.62f + driftA, baseY - rx * 0.14f), Size(rx * 1.24f, rx * 0.28f), alpha = 0.070f * alphaScale)
-            // Pool B · warm ember on the left.
-            drawOval(palette.warm, Offset(cx - rx * 1.42f + driftB, baseY - rx * 0.30f), Size(rx * 1.76f, rx * 0.44f), alpha = 0.042f * alphaScale)
-            drawOval(palette.warm, Offset(cx - rx * 1.06f + driftB, baseY - rx * 0.20f), Size(rx * 1.04f, rx * 0.26f), alpha = 0.050f * alphaScale)
-            // Pool C · cool moonlight on the right.
-            drawOval(palette.cool, Offset(cx + rx * 0.08f + driftC, baseY - rx * 0.28f), Size(rx * 1.64f, rx * 0.40f), alpha = 0.036f * alphaScale)
-            drawOval(palette.cool, Offset(cx + rx * 0.36f + driftC, baseY - rx * 0.19f), Size(rx * 0.96f, rx * 0.24f), alpha = 0.042f * alphaScale)
+            drawSoftMist(cx + driftA, baseY, rx * 1.45f, rx * 0.38f, primary, 0.16f * alphaScale)
+            drawSoftMist(cx - rx * 0.45f + driftB, baseY + rx * 0.04f, rx * 0.95f, rx * 0.28f, palette.warm, 0.08f * alphaScale)
+            drawSoftMist(cx + rx * 0.48f - driftB, baseY + rx * 0.02f, rx * 0.90f, rx * 0.26f, palette.cool, 0.075f * alphaScale)
         }
     }
 }
@@ -601,6 +605,18 @@ private fun DrawScope.drawHaloLayer(
     val cull = rx * 0.3f
     val w = size.width
     val glintWidth = strokes.hair.width * 0.80f
+    // Pre-build 3 smooth unit-radius optical bokeh brushes ONCE per layer call (zero per-particle allocation, zero concentric ring banding!)
+    fun unitBokehBrush(c: Color): Brush = Brush.radialGradient(
+        0.00f to lerp(c, core, if (paper) 0.35f else 0.72f).copy(alpha = 0.92f),
+        0.26f to c.copy(alpha = 0.46f),
+        0.62f to c.copy(alpha = 0.12f),
+        1.00f to Color.Transparent,
+        center = Offset.Zero,
+        radius = 1f
+    )
+    val primaryGlow = unitBokehBrush(primary)
+    val coolGlow = unitBokehBrush(palette.cool)
+    val warmGlow = unitBokehBrush(palette.warm)
 
     for (i in from until to) {
         val zBase = field.baseDepth[i]
@@ -664,14 +680,18 @@ private fun DrawScope.drawHaloLayer(
                     light -> 0.80f
                     else -> 1.00f
                 }
-                if (paper) {
-                    drawCircle(col, radius = r * 2.1f, center = center, alpha = a * 0.12f)
-                    drawCircle(col, radius = r, center = center, alpha = a * 0.94f)
-                } else {
-                    drawCircle(col, radius = r * 3.1f, center = center, alpha = a * 0.11f)
-                    drawCircle(col, radius = r * 1.65f, center = center, alpha = a * 0.22f)
-                    drawCircle(col, radius = r, center = center, alpha = a)
+                val glowBrush = when {
+                    paper -> if (mix < 0.62f) primaryGlow else coolGlow
+                    light -> if (mix < 0.45f) primaryGlow else if (mix < 0.78f) warmGlow else coolGlow
+                    else -> if (mix < 0.58f) primaryGlow else if (mix < 0.84f) coolGlow else warmGlow
                 }
+                val haloR = (r * (if (paper) 2.2f else 3.2f)).coerceAtLeast(1f)
+                translate(px, py) {
+                    scale(haloR, haloR, pivot = Offset.Zero) {
+                        drawCircle(brush = glowBrush, radius = 1f, center = Offset.Zero, alpha = (a * if (paper) 0.55f else 0.72f).coerceIn(0f, 1f))
+                    }
+                }
+                drawCircle(lerp(col, core, if (paper) 0.25f else 0.55f), radius = r * 0.85f, center = center, alpha = a)
                 // Four-point diamond glint on the brightest sparkles.
                 if (mix > 0.90f) {
                     val glint = r * (if (light) 3.4f else 4.2f) * (0.55f + 0.45f * tw)
@@ -688,36 +708,40 @@ private fun DrawScope.drawHaloLayer(
                 }
             }
             else -> {
-                // Foreground soft-focus bokeh beads built from stacked concentric low-alpha circles.
+                // Foreground optical bokeh pearls with smooth feathered radial falloff (zero bullseye rings!)
+                val glowBrush = when {
+                    paper -> primaryGlow
+                    light -> if (mix < 0.55f) primaryGlow else if (mix < 0.82f) warmGlow else coolGlow
+                    else -> if (mix < 0.72f) primaryGlow else if (mix < 0.90f) coolGlow else warmGlow
+                }
                 val col = when {
                     paper -> primary
                     light -> if (mix < 0.55f) primary else if (mix < 0.82f) palette.warm else palette.cool
                     else -> if (mix < 0.72f) primary else if (mix < 0.90f) palette.cool else palette.warm
                 }
-                val r = field.size[i] * rx * persp * (if (paper) 0.62f else 1f)
+                val r = field.size[i] * rx * persp * (if (paper) 0.72f else 1f)
                 val a = (0.62f + 0.38f * tw) * (0.45f + 0.55f * df) * baseAlpha
-                when {
-                    paper -> {
-                        drawCircle(col, radius = r * 2.00f, center = center, alpha = a * 0.055f)
-                        drawCircle(col, radius = r * 1.25f, center = center, alpha = a * 0.120f)
-                        drawCircle(col, radius = r * 0.74f, center = center, alpha = a * 0.300f)
-                        drawCircle(lerp(col, core, 0.55f), radius = r * 0.36f, center = center, alpha = a * 0.680f)
-                    }
-                    light -> {
-                        drawCircle(col, radius = r * 2.45f, center = center, alpha = a * 0.034f)
-                        drawCircle(col, radius = r * 1.72f, center = center, alpha = a * 0.050f)
-                        drawCircle(col, radius = r * 1.18f, center = center, alpha = a * 0.075f)
-                        drawCircle(col, radius = r * 0.68f, center = center, alpha = a * 0.135f)
-                        drawCircle(lerp(col, core, 0.55f), radius = r * 0.30f, center = center, alpha = a * 0.320f)
-                    }
-                    else -> {
-                        drawCircle(col, radius = r * 2.70f, center = center, alpha = a * 0.042f)
-                        drawCircle(col, radius = r * 1.95f, center = center, alpha = a * 0.070f)
-                        drawCircle(col, radius = r * 1.36f, center = center, alpha = a * 0.115f)
-                        drawCircle(col, radius = r * 0.84f, center = center, alpha = a * 0.230f)
-                        drawCircle(lerp(col, core, 0.78f), radius = r * 0.36f, center = center, alpha = a * 0.660f)
+                val bokehR = (r * (if (paper) 2.2f else 3.2f)).coerceAtLeast(1f)
+                translate(px, py) {
+                    scale(bokehR, bokehR, pivot = Offset.Zero) {
+                        drawCircle(
+                            brush = glowBrush,
+                            radius = 1f,
+                            center = Offset.Zero,
+                            alpha = (a * when {
+                                paper -> 0.45f
+                                light -> 0.42f
+                                else -> 0.78f
+                            }).coerceIn(0f, 1f)
+                        )
                     }
                 }
+                drawCircle(
+                    lerp(col, core, if (paper) 0.45f else 0.80f),
+                    radius = r * 0.42f,
+                    center = center,
+                    alpha = (a * if (light) 0.48f else 0.82f).coerceIn(0f, 1f)
+                )
                 if (comet) {
                     drawCometTail(
                         theta, rr, zBase, sw, cx, cy, rx, ryRatio, cosT, sinT, wrapHalf, wrapPeriod,

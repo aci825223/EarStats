@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -305,9 +307,15 @@ fun RadialDotMatrixRing(
             val maxDotR = 2.25.dp.toPx()
             val panoramaDotR = lerp(baseDotR, 1.65.dp.toPx(), panoramaMix)
             val hotBlend = if (isLight) 0.06f else 0.36f
-            val haloOuterAlpha = if (isLight) 0.07f else 0.13f
-            val haloMidAlpha = if (isLight) 0.11f else 0.20f
-            val haloInnerAlpha = if (isLight) 0.14f else 0.26f
+            // Single smooth unit-radius radial halo brush allocated once outside the 276-dot loop:
+            // silky sapphire-jewel falloff with zero concentric ring banding & zero per-dot allocation.
+            val unitDotHaloBrush = Brush.radialGradient(
+                0.00f to liveColor.copy(alpha = if (isLight) 0.30f else 0.52f),
+                0.42f to liveColor.copy(alpha = if (isLight) 0.10f else 0.18f),
+                1.00f to Color.Transparent,
+                center = Offset.Zero,
+                radius = 1f
+            )
 
             // Soft luminous ambient cloud behind the lit sector (gives depth without washing out crisp dots)
             if (liveSweep > 1f) {
@@ -355,11 +363,16 @@ fun RadialDotMatrixRing(
                     val dotR = lerp(baseDotR, maxDotR, activeIntensity) *
                         ringHeat * (0.95f + 0.05f * breathe)
                     val haloR = dotR * lerp(1.8f, 3.6f, activeIntensity)
-                    // Layered soft halo: same luminous falloff as a radial gradient, with zero per-dot
-                    // Brush allocations during 120Hz drags.
-                    drawCircle(color = liveColor.copy(alpha = haloOuterAlpha * activeIntensity), radius = haloR, center = pt)
-                    drawCircle(color = liveColor.copy(alpha = haloMidAlpha * activeIntensity), radius = haloR * 0.62f, center = pt)
-                    drawCircle(color = liveColor.copy(alpha = haloInnerAlpha * activeIntensity), radius = haloR * 0.36f, center = pt)
+                    translate(pt.x, pt.y) {
+                        scale(haloR, haloR, pivot = Offset.Zero) {
+                            drawCircle(
+                                brush = unitDotHaloBrush,
+                                radius = 1f,
+                                center = Offset.Zero,
+                                alpha = activeIntensity
+                            )
+                        }
+                    }
                     val hotCore = lerpColor(
                         liveColor,
                         Color.White,
